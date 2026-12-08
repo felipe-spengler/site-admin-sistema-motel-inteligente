@@ -14,8 +14,10 @@ define('MP_PUBLIC_KEY', getenv('MP_PUBLIC_KEY') ?: '');
 const URL_BASE_WEBHOOK = 'https://www.motelinteligente.com/api/webhook_sistema.php';
 
 // 1. Pega parâmetros
-$sistema = isset($_GET['sistema']) ? strtolower($_GET['sistema']) : '';
+$sistema = isset($_GET['sistema']) ? strtolower(trim($_GET['sistema'])) : '';
 $valor = isset($_GET['valor']) ? (float) $_GET['valor'] : 0.0;
+$referente_param = isset($_GET['referente']) ? trim($_GET['referente']) : '';
+$qtd_meses_param = isset($_GET['meses']) ? max(1, min(12, (int) $_GET['meses'])) : 1;
 
 if (empty($sistema) || $valor <= 0) {
     die('<div style="color: red; padding: 20px;">Parâmetros de sistema ou valor inválidos.</div>');
@@ -58,8 +60,27 @@ $conn = conectarAoBanco();
 // Gera um ID de referência único para este pagamento
 $external_reference = "MENSALIDADE-{$sistema}-" . uniqid();
 
-// Data de hoje (referente a Outubro/2025 no seu contexto)
+// Define a data de referência (suporta adiantamento sequencial seguro via ?referente=YYYY-MM-01)
 $referente_data = date('Y-m-01');
+if (!empty($referente_param) && preg_match('/^\d{4}-(0[1-9]|1[0-2])-01$/', $referente_param)) {
+    // Valida contra o último pagamento aprovado para garantir que nunca retroceda uma referência já paga
+    $res_ultimo = $conn->query("SELECT referente FROM mensalidade WHERE status = 'approved' ORDER BY referente DESC LIMIT 1");
+    $ultimo_pago_str = null;
+    if ($res_ultimo && $res_ultimo->num_rows > 0) {
+        $row_ultimo = $res_ultimo->fetch_assoc();
+        $ultimo_pago_str = $row_ultimo['referente'];
+        $res_ultimo->free();
+    }
+    if (!$ultimo_pago_str || $referente_param > $ultimo_pago_str) {
+        $referente_data = $referente_param;
+    }
+}
+
+$referente_exibicao = date('m/Y', strtotime($referente_data));
+$descricao_mp = "Mensalidade Sistema " . ucfirst($sistema) . " - Ref. até " . $referente_exibicao;
+if ($qtd_meses_param > 1) {
+    $descricao_mp .= " ({$qtd_meses_param} meses)";
+}
 
 // Variáveis para a tela
 $qr_code_base64 = '';
@@ -72,7 +93,7 @@ try {
 
     $payment = new \MercadoPago\Payment();
     $payment->transaction_amount = round($valor, 2);
-    $payment->description = "Mensalidade Sistema " . ucfirst($sistema);
+    $payment->description = $descricao_mp;
     $payment->payment_method_id = "pix";
     $payment->notification_url = URL_BASE_WEBHOOK . "?banco={$nome_banco}"; // Envia o nome do banco
     $payment->external_reference = $external_reference;
@@ -174,7 +195,8 @@ try {
 
         <div class="card mb-4">
             <div class="card-header bg-primary text-white">
-                Total a Pagar: R$ <?= number_format($valor, 2, ',', '.') ?>
+                <div>Total a Pagar: R$ <?= number_format($valor, 2, ',', '.') ?></div>
+                <small class="opacity-75">Referência até <?= htmlspecialchars($referente_exibicao) ?><?= $qtd_meses_param > 1 ? " ({$qtd_meses_param} mensalidades)" : "" ?></small>
             </div>
             <div class="card-body">
                 <p>Escaneie o QR Code ou use o Pix Copia e Cola:</p>
