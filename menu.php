@@ -13,7 +13,7 @@ function paginaAtiva($pagina, $pagina_ativa) {
 
 // Função para deixar o menu 'Relatórios' ativo se qualquer página de relatório estiver ativa
 function paginaRelatorioAtiva($pagina_ativa) {
-    $relatorios = array('EvolucaoVendas.php', 'Dre.php', 'ExtratoDiario.php', 'demonstrativo_grafico.php', 'FluxoCaixa.php', 'performance.php');
+    $relatorios = array('EvolucaoVendas.php', 'Dre.php', 'ExtratoDiario.php', 'demonstrativo_grafico.php', 'FluxoCaixa.php', 'performance.php', 'RelatorioProdutos.php', 'RelatorioLocacoes.php');
     if (in_array($pagina_ativa, $relatorios)) {
         return 'ativo';
     } else {
@@ -52,6 +52,9 @@ function paginaRelatorioAtiva($pagina_ativa) {
                     </a>
                     
                     <ul class="dropdown-menu dropdown-menu-up" aria-labelledby="dropdownRelatorios">
+                        <li><a class="dropdown-item text-wrap" href="RelatorioProdutos.php">Produtos Vendidos</a></li>
+                        <li><a class="dropdown-item text-wrap" href="RelatorioLocacoes.php">Relatório de Locações</a></li>
+                        <li><hr class="dropdown-divider"></li>
                         <li><a class="dropdown-item text-wrap" href="EvolucaoVendas.php">Evolução de Vendas</a></li>
                         <li><a class="dropdown-item text-wrap" href="Dre.php">DRE</a></li>
                         <li><a class="dropdown-item text-wrap" href="FluxoCaixa.php">Fluxo de Caixa</a></li>
