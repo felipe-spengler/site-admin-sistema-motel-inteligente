@@ -879,7 +879,7 @@ $conexao->close();
         <?php endif; ?>
 
         <!-- Cards de Resumo (Compactos no Mobile, Amplos no Desktop) -->
-        <div class="row g-2 g-md-4 mb-3 mb-md-4">
+        <div id="fluxo-kpis" class="row g-2 g-md-4 mb-3 mb-md-4" style="transition: opacity 0.2s ease;">
             <div class="col-12 col-md-4">
                 <div class="metric-card d-flex align-items-center justify-content-between">
                     <div>
@@ -913,7 +913,7 @@ $conexao->close();
 
         <!-- Filtro Panel -->
         <div class="glass-panel mb-3 mb-md-4">
-            <form method="post" action="FluxoCaixa.php" class="row g-2 g-md-3 align-items-end">
+            <form id="formFiltroFluxo" method="post" action="FluxoCaixa.php" class="row g-2 g-md-3 align-items-end">
                 <div class="col-12 col-md-4">
                     <label for="period" class="form-label fw-bold text-muted small mb-1">Período</label>
                     <select name="period" id="period" class="form-select">
@@ -1467,13 +1467,63 @@ $conexao->close();
                 prevText: 'Anterior'
             });
 
-            // Mostrar/ocultar inputs do período personalizado
+            function carregarFluxoAjax() {
+                const form = document.getElementById('formFiltroFluxo');
+                const btn = form.querySelector('button[type="submit"]');
+                const kpis = document.getElementById('fluxo-kpis');
+                const tabs = document.getElementById('fluxoTabs');
+                const content = document.getElementById('fluxoTabsContent');
+                const activeTabBtn = tabs.querySelector('.nav-link.active');
+                const activeTabId = activeTabBtn ? activeTabBtn.id : 'resumo-tab';
+
+                kpis.style.opacity = '0.45';
+                content.style.opacity = '0.45';
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Carregando...';
+                }
+
+                fetch('FluxoCaixa.php', { method: 'POST', body: new FormData(form) })
+                    .then(r => r.text())
+                    .then(html => {
+                        const doc = new DOMParser().parseFromString(html, 'text/html');
+                        const novoKpis = doc.getElementById('fluxo-kpis');
+                        const novoTabs = doc.getElementById('fluxoTabs');
+                        const novoContent = doc.getElementById('fluxoTabsContent');
+                        if (novoKpis) kpis.innerHTML = novoKpis.innerHTML;
+                        if (novoTabs) tabs.innerHTML = novoTabs.innerHTML;
+                        if (novoContent) content.innerHTML = novoContent.innerHTML;
+
+                        // Restaura a aba que o usuário estava visualizando
+                        const restoredBtn = document.getElementById(activeTabId);
+                        if (restoredBtn) {
+                            new bootstrap.Tab(restoredBtn).show();
+                        }
+                    })
+                    .catch(() => alert('Erro ao atualizar Fluxo de Caixa.'))
+                    .finally(() => {
+                        kpis.style.opacity = '1';
+                        content.style.opacity = '1';
+                        if (btn) {
+                            btn.disabled = false;
+                            btn.innerHTML = '<i class="bi bi-funnel-fill me-1"></i> Filtrar';
+                        }
+                    });
+            }
+
+            // Mostrar/ocultar inputs do período personalizado e atualizar via AJAX automaticamente
             $('#period').on('change', function() {
                 if ($(this).val() == 'custom') {
                     $('#custom_period').css('display', 'flex');
                 } else {
                     $('#custom_period').hide();
+                    carregarFluxoAjax();
                 }
+            });
+
+            $('#formFiltroFluxo').on('submit', function(e) {
+                e.preventDefault();
+                carregarFluxoAjax();
             });
         });
 

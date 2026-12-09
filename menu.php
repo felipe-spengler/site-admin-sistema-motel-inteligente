@@ -1,68 +1,262 @@
 <?php
-// Verifica qual é a página ativa
 $pagina_ativa = basename($_SERVER['PHP_SELF']);
 
-// Função para adicionar a classe 'ativo' ao link da página ativa
-function paginaAtiva($pagina, $pagina_ativa) {
-    if ($pagina == $pagina_ativa) {
-        return 'ativo'; 
-    } else {
-        return '';
+function miPaginaAtiva($pagina, $pagina_ativa) {
+    if (is_array($pagina)) {
+        return in_array($pagina_ativa, $pagina, true) ? 'ativo' : '';
     }
+    return ($pagina === $pagina_ativa) ? 'ativo' : '';
 }
 
-// Função para deixar o menu 'Relatórios' ativo se qualquer página de relatório estiver ativa
-function paginaRelatorioAtiva($pagina_ativa) {
-    $relatorios = array('EvolucaoVendas.php', 'Dre.php', 'ExtratoDiario.php', 'demonstrativo_grafico.php', 'FluxoCaixa.php', 'performance.php', 'RelatorioProdutos.php', 'RelatorioLocacoes.php');
-    if (in_array($pagina_ativa, $relatorios)) {
-        return 'ativo';
-    } else {
-        return '';
-    }
+function miRelatorioAtivo($pagina_ativa) {
+    $relatorios = [
+        'FluxoCaixa.php',
+        'Dre.php',
+        'ExtratoDiario.php',
+        'performance.php',
+        'demonstrativo_grafico.php',
+        'EvolucaoVendas.php'
+    ];
+    return in_array($pagina_ativa, $relatorios, true) ? 'ativo' : '';
 }
-// Seus estilos customizados DEVEM ser movidos para o <style> do arquivo principal (caixa.php)
 ?>
+<style>
+    .mi-bottom-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1040;
+        background: rgba(15, 23, 42, 0.96);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid rgba(148, 163, 184, 0.18);
+        box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.22);
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) 8px;
+    }
+    .mi-bottom-nav-inner {
+        max-width: 760px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        align-items: center;
+    }
+    .mi-nav-link {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 7px 6px;
+        border-radius: 12px;
+        color: #94a3b8 !important;
+        text-decoration: none !important;
+        font-size: 0.74rem;
+        font-weight: 600;
+        letter-spacing: 0.1px;
+        transition: all 0.16s ease;
+        border: none;
+        background: transparent;
+        width: 100%;
+        cursor: pointer;
+    }
+    .mi-nav-link:hover {
+        color: #f8fafc !important;
+        background: rgba(255, 255, 255, 0.07);
+    }
+    .mi-nav-link.ativo,
+    .mi-nav-link[aria-expanded="true"] {
+        color: #ffffff !important;
+        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+    }
+    .mi-nav-link svg {
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+    }
+    .mi-dropup-menu {
+        min-width: 280px !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 16px !important;
+        padding: 10px !important;
+        margin-bottom: 12px !important;
+        box-shadow: 0 18px 40px -10px rgba(15, 23, 42, 0.28) !important;
+        background: #ffffff !important;
+    }
+    .mi-menu-section {
+        font-size: 0.67rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.7px;
+        color: #94a3b8;
+        padding: 6px 10px 4px 10px;
+    }
+    .mi-drop-item {
+        display: flex !important;
+        align-items: center;
+        gap: 11px;
+        padding: 8px 10px !important;
+        border-radius: 10px !important;
+        color: #0f172a !important;
+        text-decoration: none !important;
+        transition: background 0.14s ease;
+    }
+    .mi-drop-item:hover {
+        background: #f1f5f9 !important;
+    }
+    .mi-drop-item.ativo {
+        background: #eff6ff !important;
+        color: #1d4ed8 !important;
+    }
+    .mi-drop-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .mi-drop-icon svg {
+        width: 17px;
+        height: 17px;
+    }
+    .mi-drop-title {
+        font-size: 0.86rem;
+        font-weight: 700;
+        line-height: 1.15;
+    }
+    .mi-drop-desc {
+        font-size: 0.72rem;
+        color: #64748b;
+        line-height: 1.2;
+    }
+    .mi-menu-divider {
+        height: 1px;
+        background: #e2e8f0;
+        margin: 6px 8px;
+    }
+    @media print {
+        .mi-bottom-nav, .bottom-navbar { display: none !important; }
+    }
+</style>
 
-        
-     <nav class="navbar bottom-navbar navbar-expand bg-primary p-0 fixed-bottom shadow-lg">
-        <div class="container-fluid">
-            <ul class="navbar-nav nav-fill w-100">
-                
-                <li class="nav-item">
-                    <a href="principal.php" class="nav-link text-white <?php echo paginaAtiva('principal.php', $pagina_ativa); ?>">
-                        Home
-                    </a>
-                </li>
-                
-                <li class="nav-item">
-                    <a href="Caixa.php" class="nav-link text-white <?php echo paginaAtiva('Caixa.php', $pagina_ativa); ?>">
-                        Caixa
-                    </a>
-                </li>
-                
-                <li class="nav-item dropdown dropup">
-                    
-                    <a href="#" 
-                       class="nav-link dropdown-toggle text-white <?php echo paginaRelatorioAtiva($pagina_ativa); ?>" 
-                       id="dropdownRelatorios" 
-                       role="button" 
-                       data-bs-toggle="dropdown" 
-                       aria-expanded="false">
-                        Relatórios
-                    </a>
-                    
-                    <ul class="dropdown-menu dropdown-menu-up" aria-labelledby="dropdownRelatorios">
-                        <li><a class="dropdown-item text-wrap" href="RelatorioProdutos.php">Produtos Vendidos</a></li>
-                        <li><a class="dropdown-item text-wrap" href="RelatorioLocacoes.php">Relatório de Locações</a></li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item text-wrap" href="EvolucaoVendas.php">Evolução de Vendas</a></li>
-                        <li><a class="dropdown-item text-wrap" href="Dre.php">DRE</a></li>
-                        <li><a class="dropdown-item text-wrap" href="FluxoCaixa.php">Fluxo de Caixa</a></li>
-                        <li><a class="dropdown-item text-wrap" href="performance.php">Dashboard Lucratividade</a></li>
-                        <li><a class="dropdown-item text-wrap" href="ExtratoDiario.php">Extrato Diário</a></li>
-                        <li><a class="dropdown-item text-wrap" href="demonstrativo_grafico.php">Gráficos</a></li>
-                    </ul>
-                </li>
-            </ul>
+<nav class="mi-bottom-nav bottom-navbar" aria-label="Navegação principal">
+    <div class="mi-bottom-nav-inner">
+        <!-- 1. Home -->
+        <a href="principal.php" class="mi-nav-link <?= miPaginaAtiva('principal.php', $pagina_ativa); ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 10.5L12 3l9 7.5"></path>
+                <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+                <path d="M9 21V13h6v8"></path>
+            </svg>
+            <span>Home</span>
+        </a>
+
+        <!-- 2. Caixa -->
+        <a href="Caixa.php" class="mi-nav-link <?= miPaginaAtiva(['Caixa.php', 'AtualCaixa.php'], $pagina_ativa); ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+                <line x1="2" y1="10" x2="22" y2="10"></line>
+                <circle cx="17" cy="15" r="1.2"></circle>
+            </svg>
+            <span>Caixa</span>
+        </a>
+
+        <!-- 3. Consultas (Produtos + Locações unificados em abas) -->
+        <a href="Consultas.php" class="mi-nav-link <?= miPaginaAtiva(['Consultas.php', 'RelatorioProdutos.php', 'RelatorioLocacoes.php'], $pagina_ativa); ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                <line x1="8" y1="11" x2="14" y2="11"></line>
+                <line x1="11" y1="8" x2="11" y2="14"></line>
+            </svg>
+            <span>Consultas</span>
+        </a>
+
+        <!-- 4. Relatórios & Financeiro (Dropup organizado em 2 blocos) -->
+        <div class="dropup w-100">
+            <button type="button"
+                    class="mi-nav-link <?= miRelatorioAtivo($pagina_ativa); ?>"
+                    id="dropdownRelatorios"
+                    data-bs-toggle="dropdown"
+                    aria-expanded="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="20" x2="18" y2="10"></line>
+                    <line x1="12" y1="20" x2="12" y2="4"></line>
+                    <line x1="6" y1="20" x2="6" y2="14"></line>
+                </svg>
+                <span>Relatórios</span>
+            </button>
+
+            <div class="dropdown-menu dropdown-menu-end mi-dropup-menu" aria-labelledby="dropdownRelatorios">
+                <div class="mi-menu-section">Financeiro</div>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('FluxoCaixa.php', $pagina_ativa); ?>" href="FluxoCaixa.php">
+                    <span class="mi-drop-icon" style="background:#dcfce7;color:#15803d;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Fluxo de Caixa</div>
+                        <div class="mi-drop-desc">Receitas, despesas e taxas</div>
+                    </span>
+                </a>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('Dre.php', $pagina_ativa); ?>" href="Dre.php">
+                    <span class="mi-drop-icon" style="background:#dbeafe;color:#1d4ed8;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="16" y2="17"></line></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">DRE Gerencial</div>
+                        <div class="mi-drop-desc">Faturamento, médias e pagamentos</div>
+                    </span>
+                </a>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('ExtratoDiario.php', $pagina_ativa); ?>" href="ExtratoDiario.php">
+                    <span class="mi-drop-icon" style="background:#f1f5f9;color:#334155;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Extrato Diário</div>
+                        <div class="mi-drop-desc">Fechamentos por turno de caixa</div>
+                    </span>
+                </a>
+
+                <div class="mi-menu-divider"></div>
+                <div class="mi-menu-section">Análises &amp; Gráficos</div>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('performance.php', $pagina_ativa); ?>" href="performance.php">
+                    <span class="mi-drop-icon" style="background:#ede9fe;color:#6d28d9;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Lucratividade &amp; IA</div>
+                        <div class="mi-drop-desc">RevPAR, ocupação e previsão</div>
+                    </span>
+                </a>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('demonstrativo_grafico.php', $pagina_ativa); ?>" href="demonstrativo_grafico.php">
+                    <span class="mi-drop-icon" style="background:#fef3c7;color:#b45309;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Demonstrativo Gráfico</div>
+                        <div class="mi-drop-desc">Caixas, produtos e suítes</div>
+                    </span>
+                </a>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('EvolucaoVendas.php', $pagina_ativa); ?>" href="EvolucaoVendas.php">
+                    <span class="mi-drop-icon" style="background:#cffafe;color:#0e7490;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Evolução Anual</div>
+                        <div class="mi-drop-desc">Comparativo mês a mês no ano</div>
+                    </span>
+                </a>
+            </div>
         </div>
-    </nav>
+    </div>
+</nav>

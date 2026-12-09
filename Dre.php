@@ -467,7 +467,7 @@ function calcularMedias($conexao, $idCaixas)
 
         <div class="card shadow-sm mb-4">
             <div class="card-body">
-                <form method="post" action="Dre.php" class="row g-3 align-items-end">
+                <form id="formDre" method="post" action="Dre.php" class="row g-3 align-items-end">
                     <div class="col-md-4">
                         <label for="period" class="form-label fw-bold">Selecione o Período</label>
                         <select name="period" id="period" class="form-select">
@@ -511,7 +511,7 @@ function calcularMedias($conexao, $idCaixas)
             </div>
         </div>
 
-        <div class="row">
+        <div id="dre-ajax-area" class="row" style="transition: opacity 0.2s ease;">
 
             <div class="col-lg-12">
                 <div class="card text-bg-primary mb-3 shadow">
@@ -628,18 +628,50 @@ function calcularMedias($conexao, $idCaixas)
         crossorigin="anonymous"></script>
     <script>
         $(document).ready(function () {
-            // Exibir/Esconder campos de data customizada
+            function carregarDreAjax() {
+                const area = document.getElementById('dre-ajax-area');
+                const btn = document.querySelector('#formDre button[type="submit"]');
+                const form = document.getElementById('formDre');
+                const formData = new FormData(form);
+
+                area.style.opacity = '0.45';
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Carregando...';
+                }
+
+                fetch('Dre.php', { method: 'POST', body: formData })
+                    .then(r => r.text())
+                    .then(html => {
+                        const doc = new DOMParser().parseFromString(html, 'text/html');
+                        const novo = doc.getElementById('dre-ajax-area');
+                        if (novo) {
+                            area.innerHTML = novo.innerHTML;
+                        }
+                    })
+                    .catch(() => alert('Erro ao atualizar o DRE.'))
+                    .finally(() => {
+                        area.style.opacity = '1';
+                        if (btn) {
+                            btn.disabled = false;
+                            btn.innerHTML = 'Aplicar';
+                        }
+                    });
+            }
+
+            // Exibir/Esconder campos de data customizada e carregar via AJAX automaticamente
             $("#period").change(function () {
                 if ($(this).val() === 'custom') {
                     $("#custom_period").slideDown();
                 } else {
                     $("#custom_period").slideUp();
+                    carregarDreAjax();
                 }
             });
 
             // Datepicker para os campos de data
             $("#data_inicio, #data_fim").datepicker({
-                dateFormat: 'dd/mm/yy', // Formato de exibição da data
+                dateFormat: 'dd/mm/yy',
                 dayNames: ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'],
                 dayNamesMin: ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'],
                 monthNames: ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'],
@@ -648,13 +680,13 @@ function calcularMedias($conexao, $idCaixas)
                 prevText: 'Anterior'
             });
 
-            // Validação simples antes de submeter
-            $('form').submit(function (e) {
+            // Interceptar submit para carregar via AJAX sem recarregar a página
+            $('#formDre').submit(function (e) {
+                e.preventDefault();
                 if ($("#period").val() === 'custom') {
                     var dataInicio = $("#data_inicio").val();
                     var dataFim = $("#data_fim").val();
 
-                    // Converte para um formato comparável (YYYYMMDD)
                     function parseDate(str) {
                         var parts = str.split('/');
                         if (parts.length === 3) {
@@ -668,15 +700,14 @@ function calcularMedias($conexao, $idCaixas)
 
                     if (!inicio || !fim) {
                         alert("Por favor, preencha as datas de Início e Fim no formato dd/mm/aaaa.");
-                        e.preventDefault();
                         return;
                     }
-
                     if (inicio > fim) {
                         alert("A data de Início deve ser anterior ou igual à data de Fim.");
-                        e.preventDefault();
+                        return;
                     }
                 }
+                carregarDreAjax();
             });
         });
     </script>

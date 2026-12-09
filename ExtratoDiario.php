@@ -493,17 +493,19 @@ if (isset($conexao) && $conexao !== null) {
     </style>
 </head>
 <body>
+    <script type="application/json" id="extrato-json-data"><?php echo json_encode(['dadosGeraisCaixa' => $dadosGeraisPorCaixa, 'locacoes' => $locacoes, 'produtosVendidos' => $produtosVendidos]); ?></script>
     <script>
-        const dadosGeraisCaixa = <?php echo json_encode($dadosGeraisPorCaixa); ?>;
-        const locacoes = <?php echo json_encode($locacoes); ?>;
-        const produtosVendidos = <?php echo json_encode($produtosVendidos); ?>;
+        const _extratoInit = JSON.parse(document.getElementById('extrato-json-data').textContent);
+        let dadosGeraisCaixa = _extratoInit.dadosGeraisCaixa;
+        let locacoes = _extratoInit.locacoes;
+        let produtosVendidos = _extratoInit.produtosVendidos;
     </script>
     
     <div class="container">
         <h3 class="text-center page-title">Extrato Diário</h3>
         
         <div class="options mb-4 p-3 border rounded bg-white shadow-sm">
-            <form method="post" action="ExtratoDiario.php" class="row g-3 align-items-end justify-content-center">
+            <form id="formExtrato" method="post" action="ExtratoDiario.php" class="row g-3 align-items-end justify-content-center">
                 
                 <div class="col-md-5 col-lg-3">
                     <label for="period" class="form-label fw-bold">Selecione o período:</label>
@@ -649,12 +651,53 @@ if (isset($conexao) && $conexao !== null) {
 
     <script>
         $(function() {
+            function carregarExtratoAjax() {
+                const form = document.getElementById('formExtrato');
+                const painel = document.getElementById('painelConteudo');
+                const btn = form.querySelector('button[type="submit"]');
+                painel.style.transition = 'opacity 0.2s ease';
+                painel.style.opacity = '0.45';
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Carregando...';
+                }
+
+                fetch('ExtratoDiario.php', { method: 'POST', body: new FormData(form) })
+                    .then(r => r.text())
+                    .then(html => {
+                        const doc = new DOMParser().parseFromString(html, 'text/html');
+                        const novoPainel = doc.getElementById('painelConteudo');
+                        const novoJsonEl = doc.getElementById('extrato-json-data');
+                        if (novoPainel) painel.innerHTML = novoPainel.innerHTML;
+                        if (novoJsonEl) {
+                            const parsed = JSON.parse(novoJsonEl.textContent);
+                            dadosGeraisCaixa = parsed.dadosGeraisCaixa;
+                            locacoes = parsed.locacoes;
+                            produtosVendidos = parsed.produtosVendidos;
+                        }
+                    })
+                    .catch(() => alert('Erro ao carregar o extrato diário.'))
+                    .finally(() => {
+                        painel.style.opacity = '1';
+                        if (btn) {
+                            btn.disabled = false;
+                            btn.innerHTML = 'Filtrar';
+                        }
+                    });
+            }
+
             $("#period").change(function() {
                 if ($(this).val() == 'custom') {
                     $("#custom_period").removeClass('d-none');
                 } else {
                     $("#custom_period").addClass('d-none');
+                    carregarExtratoAjax();
                 }
+            });
+
+            $("#formExtrato").submit(function(e) {
+                e.preventDefault();
+                carregarExtratoAjax();
             });
 
             $("#data_inicio, #data_fim").datepicker({

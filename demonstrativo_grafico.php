@@ -691,7 +691,7 @@ function obterLocacoesPorQuartoETipo($idsCaixa, $conn) {
 
         <!-- Painel de Filtro -->
         <div class="glass-panel mb-3 mb-md-4">
-            <form method="post" action="demonstrativo_grafico.php" class="row g-2 g-md-3 align-items-end">
+            <form id="formGraficos" method="post" action="demonstrativo_grafico.php" class="row g-2 g-md-3 align-items-end">
                 <div class="col-12 col-md-4">
                     <label for="period" class="form-label fw-bold text-muted small mb-1">Período de Análise</label>
                     <select name="period" id="period" class="form-select">
@@ -728,6 +728,7 @@ function obterLocacoesPorQuartoETipo($idsCaixa, $conn) {
             </form>
         </div>
 
+        <div id="graficos-ajax-area" style="transition: opacity 0.2s ease;">
         <!-- Abas de Navegação -->
         <ul class="nav nav-tabs nav-tabs-premium abas" role="tablist">
             <li class="nav-item">
@@ -1052,13 +1053,16 @@ function obterLocacoesPorQuartoETipo($idsCaixa, $conn) {
                 </div>
             </div>
         </div>
+        </div>
 
     </div>
 
+    <script type="application/json" id="graficos-json-data"><?= json_encode(['caixas' => $caixas, 'locacoes' => $locacoes, 'produtos' => $produtosVendidos]) ?></script>
     <script>
-        const caixasData = <?= json_encode($caixas) ?>;
-        const locacoesData = <?= json_encode($locacoes) ?>;
-        const produtosData = <?= json_encode($produtosVendidos) ?>;
+        const _grafInit = JSON.parse(document.getElementById('graficos-json-data').textContent);
+        let caixasData = _grafInit.caixas;
+        let locacoesData = _grafInit.locacoes;
+        let produtosData = _grafInit.produtos;
 
         let chartCaixas = null;
         let chartProdutos = null;
@@ -1315,13 +1319,84 @@ function obterLocacoesPorQuartoETipo($idsCaixa, $conn) {
             });
         }
 
+        function bindAbasGraficos() {
+            $(".abas button").off('click').on('click', function () {
+                $(".abas button").removeClass("active");
+                $(".conteudo-aba").removeClass("ativo");
+
+                $(this).addClass("active");
+                const targetId = $(this).attr("id").replace("aba-", "conteudo-");
+                $("#" + targetId).addClass("ativo");
+
+                if (targetId === 'conteudo-caixas') {
+                    renderizarGraficoCaixas(document.getElementById('btnCaixaBarra').classList.contains('active') ? 'bar' : 'line');
+                } else if (targetId === 'conteudo-produtos') {
+                    renderizarGraficoProdutos(document.getElementById('btnProdRosca').classList.contains('active') ? 'doughnut' : 'bar');
+                } else if (targetId === 'conteudo-locacoes') {
+                    renderizarGraficoLocacoes();
+                }
+            });
+        }
+
+        function carregarGraficosAjax() {
+            const form = document.getElementById('formGraficos');
+            const area = document.getElementById('graficos-ajax-area');
+            const btn = form.querySelector('button[type="submit"]');
+            const abaAtivaBtn = document.querySelector('.abas button.active');
+            const abaAtivaId = abaAtivaBtn ? abaAtivaBtn.id : 'aba-caixas';
+
+            area.style.opacity = '0.45';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Carregando...';
+            }
+
+            fetch('demonstrativo_grafico.php', { method: 'POST', body: new FormData(form) })
+                .then(r => r.text())
+                .then(html => {
+                    const doc = new DOMParser().parseFromString(html, 'text/html');
+                    const novaArea = doc.getElementById('graficos-ajax-area');
+                    const novoJson = doc.getElementById('graficos-json-data');
+                    if (novaArea) area.innerHTML = novaArea.innerHTML;
+                    if (novoJson) {
+                        const parsed = JSON.parse(novoJson.textContent);
+                        caixasData = parsed.caixas;
+                        locacoesData = parsed.locacoes;
+                        produtosData = parsed.produtos;
+                    }
+                    bindAbasGraficos();
+                    renderizarGraficoCaixas('line');
+                    renderizarGraficoProdutos('bar');
+                    renderizarGraficoLocacoes();
+
+                    const btnRestaurar = document.getElementById(abaAtivaId);
+                    if (btnRestaurar && abaAtivaId !== 'aba-caixas') {
+                        btnRestaurar.click();
+                    }
+                })
+                .catch(() => alert('Erro ao atualizar gráficos.'))
+                .finally(() => {
+                    area.style.opacity = '1';
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="bi bi-funnel-fill me-1"></i> Aplicar';
+                    }
+                });
+        }
+
         $(function () {
             $("#period").change(function () {
                 if ($(this).val() == 'custom') {
                     $("#custom_period").css('display', 'flex');
                 } else {
                     $("#custom_period").hide();
+                    carregarGraficosAjax();
                 }
+            });
+
+            $("#formGraficos").submit(function (e) {
+                e.preventDefault();
+                carregarGraficosAjax();
             });
 
             $("#data_inicio, #data_fim").datepicker({
@@ -1334,23 +1409,7 @@ function obterLocacoesPorQuartoETipo($idsCaixa, $conn) {
                 prevText: 'Anterior'
             });
 
-            $(".abas button").click(function () {
-                $(".abas button").removeClass("active");
-                $(".conteudo-aba").removeClass("ativo");
-
-                $(this).addClass("active");
-                const targetId = $(this).attr("id").replace("aba-", "conteudo-");
-                $("#" + targetId).addClass("ativo");
-
-                // Re-renderiza/redimensiona o gráfico da aba aberta
-                if (targetId === 'conteudo-caixas') {
-                    renderizarGraficoCaixas(document.getElementById('btnCaixaBarra').classList.contains('active') ? 'bar' : 'line');
-                } else if (targetId === 'conteudo-produtos') {
-                    renderizarGraficoProdutos(document.getElementById('btnProdRosca').classList.contains('active') ? 'doughnut' : 'bar');
-                } else if (targetId === 'conteudo-locacoes') {
-                    renderizarGraficoLocacoes();
-                }
-            });
+            bindAbasGraficos();
 
             // Inicializa os gráficos
             renderizarGraficoCaixas('line');

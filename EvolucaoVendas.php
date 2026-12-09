@@ -373,7 +373,7 @@ if ($conexao === null) {
             <form id="form_ano" method="post" class="d-flex align-items-center w-100 justify-content-center">
                 <input type="hidden" name="ano" id="ano-hidden" value="<?php echo $ano; ?>">
                 <label for="ano-select" class="form-label text-muted">Selecione o Ano:</label>
-                <select id="ano-select" name="ano" class="form-select form-select-sm" onchange="this.form.submit()">
+                <select id="ano-select" name="ano" class="form-select form-select-sm">
                     <?php
                     foreach ($anosSelect as $anoDistinto) {
                         echo "<option value='$anoDistinto'" . ($ano == $anoDistinto ? ' selected' : '') . ">$anoDistinto</option>";
@@ -383,6 +383,7 @@ if ($conexao === null) {
             </form>
         </div>
 
+        <div id="evolucao-ajax-area" style="transition: opacity 0.2s ease;">
         <div class="row g-3 mb-4">
 
             <div class="col-6">
@@ -443,6 +444,7 @@ if ($conexao === null) {
             }
             ?>
         </div>
+        </div>
     </div>
 
     <?php include 'menu.php'; ?>
@@ -450,6 +452,41 @@ if ($conexao === null) {
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
         integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
         crossorigin="anonymous"></script>
+    <script>
+        (function () {
+            const sel = document.getElementById('ano-select');
+            const form = document.getElementById('form_ano');
+            const area = document.getElementById('evolucao-ajax-area');
+            if (!sel || !form || !area) return;
+
+            function carregarAnoAjax() {
+                document.getElementById('ano-hidden').value = sel.value;
+                area.style.opacity = '0.45';
+                sel.disabled = true;
+                const fd = new FormData();
+                fd.append('ano', sel.value);
+
+                fetch('EvolucaoVendas.php', { method: 'POST', body: fd })
+                    .then(r => r.text())
+                    .then(html => {
+                        const doc = new DOMParser().parseFromString(html, 'text/html');
+                        const novo = doc.getElementById('evolucao-ajax-area');
+                        if (novo) area.innerHTML = novo.innerHTML;
+                    })
+                    .catch(() => alert('Erro ao carregar dados do ano selecionado.'))
+                    .finally(() => {
+                        area.style.opacity = '1';
+                        sel.disabled = false;
+                    });
+            }
+
+            sel.addEventListener('change', carregarAnoAjax);
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                carregarAnoAjax();
+            });
+        })();
+    </script>
 </body>
 
 </html>
