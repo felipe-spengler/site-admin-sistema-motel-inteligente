@@ -1,476 +1,617 @@
 <?php
-// --- LÓGICA PHP ORIGINAL ---
-if (!isset($_COOKIE['usuario_cargo'])) {
+date_default_timezone_set('America/Sao_Paulo');
+
+if (!isset($_COOKIE['usuario_cargo']) || !isset($_COOKIE['usuario_filial'])) {
     header("Location: index.php");
     exit();
 }
 
 $cargo = $_COOKIE['usuario_cargo'];
+$filial = $_COOKIE['usuario_filial'];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $carregar = isset($_POST['carregar']) ? (int) $_POST['carregar'] : null;
-
-    if ($carregar === 0) {
-        // Lógica de recarregamento
-    }
-} else {
-    // Exibe a mensagem "Recarregando..." antes de recarregar
-    echo '<!DOCTYPE html>
-    <html lang="pt-BR">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Recarregando...</title>
-        <style>
-            body { display: flex; justify-content: center; align-items: center; height: 100vh; font-family: Arial, sans-serif; background-color: #f8f9fa; }
-            .spinner { border: 4px solid rgba(0, 0, 0, 0.1); width: 36px; height: 36px; border-radius: 50%; border-left-color: #007bff; animation: spin 1s ease infinite; }
-            @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        </style>
-    </head>
-    <body>
-        <div style="text-align: center;">
-            <div class="spinner"></div>
-            <p style="margin-top: 15px; font-size: 1.2rem;">Recarregando...</p>
-        </div>
-        <script>
-            setTimeout(function() {
-                let form = document.createElement("form");
-                form.method = "POST";
-                form.action = window.location.href;
-
-                let input = document.createElement("input");
-                input.type = "hidden";
-                input.name = "carregar";
-                input.value = "0";
-
-                form.appendChild(input);
-                document.body.appendChild(form);
-                form.submit();
-            }, 1000); // Espera 1 segundo antes de recarregar
-        </script>
-    </body>
-    </html>';
-    exit();
+switch ($filial) {
+    case "abelardo":
+        include 'conexaoAbelardo.php';
+        break;
+    case "toledo":
+        include 'conexao2.php';
+        break;
+    case "xanxere":
+        include 'conexaoXanxere.php';
+        break;
+    case "venus":
+        include 'conexaoVenus.php';
+        break;
+    default:
+        die("Filial inválida.");
 }
-// --- FIM DA LÓGICA PHP ORIGINAL ---
+
+$conexao = conectarAoBanco();
+include 'verificar_acesso.php';
+
+$paginaAtual = basename($_SERVER['PHP_SELF']);
+verificarCookie($conexao, $paginaAtual);
+
+function carregarListaQuartos($conexao) {
+    $quartos = [];
+    $sql = "
+        SELECT s.numeroquarto, s.atualquarto, s.horastatus,
+               COALESCE(NULLIF(TRIM(q.tipoquarto), ''), 'Padrão') AS tipoquarto
+        FROM status s
+        LEFT JOIN quartos q ON s.numeroquarto = q.numeroquarto
+        ORDER BY s.numeroquarto ASC
+    ";
+    $res = mysqli_query($conexao, $sql);
+    if ($res) {
+        while ($row = mysqli_fetch_assoc($res)) {
+            $ts = !empty($row['horastatus']) ? strtotime($row['horastatus']) : 0;
+            $statusRaw = (string)$row['atualquarto'];
+            $grupo = match ($statusRaw) {
+                'livre' => 'livre',
+                'limpeza' => 'limpeza',
+                'manutencao' => 'manutencao',
+                'reservado' => 'reservado',
+                'ocupado-pernoite' => 'pernoite',
+                default => 'ocupado',
+            };
+            $quartos[] = [
+                'num' => (int)$row['numeroquarto'],
+                'tipo' => $row['tipoquarto'],
+                'status' => $statusRaw,
+                'grupo' => $grupo,
+                'ts' => $ts,
+                'hora' => $ts ? date('d/m H:i', $ts) : '—'
+            ];
+        }
+    }
+    return [
+        'quartos' => $quartos,
+        'atualizado_em' => date('H:i:s'),
+        'agora_ts' => time()
+    ];
+}
+
+// Endpoint AJAX ao vivo (sem tela branca de "Recarregando..."!)
+if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(carregarListaQuartos($conexao), JSON_UNESCAPED_UNICODE);
+    mysqli_close($conexao);
+    exit;
+}
+
+$initialData = carregarListaQuartos($conexao);
+mysqli_close($conexao);
+$filtroInicial = $_GET['filtro'] ?? 'todos';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Quartos - Painel Moderno</title>
+    <title>Painel de Quartos - Motel Inteligente</title>
     <link rel="icon" href="imagens/iconeMI.png" type="image/png" sizes="32x32">
-
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
-        integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
-        integrity="sha512-SNJ2I4f5H6eJk95a9y2eW4S4+3p1j6f1w5bE6bWzP+l5R6s5wz+L6Gg0F8+e68kQ8l9z6Kq6g1A0qg7sL4tQ=="
-        crossorigin="anonymous" referrerpolicy="no-referrer" />
-
-    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
-
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
-        /* Cores customizadas baseadas no seu código original */
-        .quarto-card.limpeza {
-            background-color: #ffc107 !important;
-            color: #000 !important;
+        :root {
+            --bg-page: #f4f7fb;
+            --card-border: #e2e8f0;
         }
-
-        .quarto-card.manutencao {
-            background-color: #6c757d !important;
-            color: #fff !important;
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-page);
+            color: #0f172a;
         }
-
-        .quarto-card.livre {
-            background-color: #198754 !important;
-            color: #fff !important;
+        .main-container {
+            max-width: 1280px;
+            margin: 0 auto;
         }
-
-        .quarto-card.reservado {
-            background-color: #0d6efd !important;
-            color: #fff !important;
+        .page-hero {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #fff;
+            border-radius: 16px;
+            padding: 18px 22px;
+            box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.38);
         }
-
-        .quarto-card.ocupado {
-            background-color: #dc3545 !important;
-            color: #fff !important;
+        .live-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #22c55e;
+            animation: pulseDot 2s infinite;
         }
-
-        .quarto-card.pernoite {
-            background-color: #e623c2 !important;
-            color: #fff !important;
+        @keyframes pulseDot {
+            0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.65); }
+            70% { box-shadow: 0 0 0 7px rgba(34, 197, 94, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
         }
+        .filter-bar {
+            background: #ffffff;
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 12px 16px;
+            box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.08);
+        }
+        .status-chip {
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            color: #334155;
+            font-weight: 700;
+            font-size: 0.78rem;
+            border-radius: 999px;
+            padding: 6px 13px;
+            transition: all 0.14s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .status-chip:hover { background: #e2e8f0; color: #0f172a; }
+        .status-chip.active { background: #0f172a; border-color: #0f172a; color: #fff; }
+        .status-chip .chip-cnt {
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 0.7rem;
+            background: rgba(15, 23, 42, 0.09);
+        }
+        .status-chip.active .chip-cnt { background: rgba(255, 255, 255, 0.22); }
 
-        .quarto-card {
+        /* Card de Quarto Premium (inspirado na TelaPrincipal moderna) */
+        .suite-card {
+            border-radius: 16px;
+            overflow: hidden;
             cursor: pointer;
-            transition: transform 0.2s, box-shadow 0.2s;
-            border: 1px solid rgba(0, 0, 0, 0.125);
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+            box-shadow: 0 8px 20px -10px rgba(15, 23, 42, 0.22);
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            border: 2px solid transparent;
+            position: relative;
         }
-
-        .quarto-card:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+        .suite-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 14px 28px -10px rgba(15, 23, 42, 0.32);
         }
+        .suite-card.livre { background: linear-gradient(155deg, #16a34a 0%, #15803d 100%); color: #fff; }
+        .suite-card.ocupado { background: linear-gradient(155deg, #ef4444 0%, #b91c1c 100%); color: #fff; }
+        .suite-card.pernoite { background: linear-gradient(155deg, #c026d3 0%, #86198f 100%); color: #fff; }
+        .suite-card.limpeza { background: linear-gradient(155deg, #facc15 0%, #eab308 100%); color: #0f172a; }
+        .suite-card.manutencao { background: linear-gradient(155deg, #64748b 0%, #475569 100%); color: #fff; }
+        .suite-card.reservado { background: linear-gradient(155deg, #2563eb 0%, #1d4ed8 100%); color: #fff; }
 
-        .numero-quarto {
-            font-size: 1.5rem;
-            font-weight: bold;
+        .suite-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px 6px 12px;
+            background: rgba(0, 0, 0, 0.12);
         }
-
-        .status-quarto {
+        .suite-card.limpeza .suite-head { background: rgba(0, 0, 0, 0.08); }
+        .suite-num {
+            font-size: 1.45rem;
+            font-weight: 800;
+            line-height: 1;
+        }
+        .suite-tipo {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            opacity: 0.9;
+            max-width: 105px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .suite-body {
+            padding: 12px 12px 10px 12px;
+            text-align: center;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        .suite-status-lbl {
             font-size: 0.85rem;
-            opacity: 0.8;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
         }
-
-        /* Otimização visual para o menu de navegação - Garante que ele fique no final */
-        .page-footer {
+        .suite-tempo {
+            font-size: 0.76rem;
+            font-weight: 600;
+            opacity: 0.88;
+            margin-top: 3px;
+        }
+        .suite-foot {
+            padding: 8px 10px 10px 10px;
+        }
+        .btn-suite-acao {
             width: 100%;
-            margin-top: 30px;
-            /* Espaço entre o conteúdo e o menu */
-            padding: 15px 0;
+            border: none;
+            border-radius: 10px;
+            padding: 7px 10px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            background: rgba(15, 23, 42, 0.28);
+            color: #fff;
+            transition: background 0.14s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+        .btn-suite-acao:hover { background: rgba(15, 23, 42, 0.46); }
+        .suite-card.limpeza .btn-suite-acao {
+            background: rgba(15, 23, 42, 0.82);
+            color: #fff;
+        }
+        .gate-btn {
+            border-radius: 12px;
+            font-weight: 700;
+            padding: 8px 16px;
+            font-size: 0.84rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+        }
+        .modal-action-btn {
+            border-radius: 12px;
+            padding: 12px 16px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
         }
     </style>
 </head>
+<body>
 
-<body class="bg-light">
-    <div class="container-fluid p-3">
-        <h3 class="text-center my-4 text-primary">Painel de Quartos</h3>
+<div class="container-fluid py-3 px-3 px-md-4 main-container">
 
-        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-6 g-3 justify-content-center">
-            <?php
-            // --- INÍCIO DA LÓGICA DE CONEXÃO E EXIBIÇÃO DE QUARTOS ---
-            // Código de conexão...
-            if (!isset($_COOKIE["usuario_filial"])) {
-                header("Location: index.php");
-                exit();
-            }
-
-            $filial = $_COOKIE["usuario_filial"];
-
-            switch ($filial) {
-                case "abelardo":
-                    include 'conexaoAbelardo.php';
-                    break;
-                case "toledo":
-                    include 'conexao2.php';
-                    break;
-                case "xanxere":
-                    include 'conexaoXanxere.php';
-                    break;
-                case "venus":
-                    include 'conexaoVenus.php';
-                    break;
-                default:
-                    die("Filial inválida.");
-            }
-
-            $listaQuartos = array();
-
-            $sql = "SELECT * FROM status ORDER BY numeroquarto";
-
-            // Assume-se que conectarAoBanco() e verificarCookie() estão definidas
-            $conexao = conectarAoBanco();
-            include 'verificar_acesso.php';
-
-            $paginaAtual = basename($_SERVER['PHP_SELF']);
-            verificarCookie($conexao, $paginaAtual);
-            $result = mysqli_query($conexao, $sql);
-
-            if ($result && mysqli_num_rows($result) > 0) {
-                while ($row = mysqli_fetch_assoc($result)) {
-                    $classeQuarto = match ($row['atualquarto']) {
-                        'limpeza' => 'limpeza',
-                        'manutencao' => 'manutencao',
-                        'livre' => 'livre',
-                        'reservado' => 'reservado',
-                        'ocupado-pernoite' => 'pernoite',
-                        default => 'ocupado',
-                    };
-
-                    $listaQuartos[] = array(
-                        'numeroQuarto' => $row['numeroquarto'],
-                        'status' => $row['atualquarto']
-                    );
-
-                    // Saída HTML para cada Card de Quarto
-                    $onclick = ($cargo !== 'comum') ? "onclick='carregarDadosQuarto({$row['numeroquarto']})'" : "";
-
-                    echo "<div class='col'>";
-                    echo "<div class='card quarto-card text-center shadow-sm h-100 $classeQuarto' data-numero-quarto='{$row['numeroquarto']}' $onclick>";
-                    echo "<div class='card-body p-2 d-flex flex-column justify-content-center align-items-center'>";
-
-                    $icone = match ($row['atualquarto']) {
-                        'livre' => 'fa-door-open',
-                        'ocupado', 'ocupado-pernoite' => 'fa-bed',
-                        'limpeza' => 'fa-broom',
-                        'manutencao' => 'fa-wrench',
-                        'reservado' => 'fa-bookmark',
-                        default => 'fa-door-closed',
-                    };
-                    echo "<i class='fas $icone fa-2x mb-2'></i>";
-
-                    echo "<p class='numero-quarto card-title m-0'>" . $row['numeroquarto'] . "</p>";
-                    echo "<p class='status-quarto card-text m-0'>" . date('d/m/Y H:i', strtotime($row['horastatus'])) . "</p>";
-
-
-
-                    echo "<button type='button' class='btn btn-md btn-dark mt-2' 
-                                      data-numero='{$row['numeroquarto']}' 
-                                      onclick='event.stopPropagation(); abrirMenuSuspensoModal(this);'
-                                      title='Opções do Quarto'>
-                                    <i class='fas fa-plus'></i>
-                                </button>";
-
-                    echo "</div>";
-                    echo "</div>";
-                    echo "</div>";
-                }
-
-                // Botões de Entrada/Saída
-            
-                echo "<div class='col d-flex flex-column justify-content-center align-items-center'>";
-                echo "<button id='botao-entrada' class='btn btn-lg btn-primary mb-2 shadow-sm w-100 h-50'>Entrada</button>";
-                echo "<button id='botao-saida' class='btn btn-lg btn-secondary shadow-sm w-100 h-50'>Saída</button>";
-                echo "</div>";
-
-
-                mysqli_close($conexao);
-            } else {
-                echo "<div class='col-12'><p class='alert alert-info text-center'>Nenhum quarto encontrado.</p></div>";
-                mysqli_close($conexao);
-            }
-            // --- FIM DA LÓGICA DE CONEXÃO E EXIBIÇÃO DE QUARTOS ---
-            ?>
-        </div>
-    </div>
-
-    <div class="modal fade" id="menuSuspensoModal" tabindex="-1" aria-labelledby="menuSuspensoModalLabel"
-        aria-hidden="true">
-        <div class="modal-dialog modal-sm modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title" id="menuSuspensoModalLabel">Ações para o Quarto <span
-                            id="quartoModalNumero"></span></h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
-                        aria-label="Fechar"></button>
+    <!-- Hero Header + Portões Entrada/Saída -->
+    <div class="page-hero mb-3">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <i class="bi bi-grid-3x3-gap-fill fs-4 text-info"></i>
+                    <h4 class="mb-0 fw-bold">Painel de Quartos</h4>
+                    <span class="badge bg-primary text-uppercase ms-1"><?= htmlspecialchars($filial) ?></span>
                 </div>
-                <div class="modal-body">
-                    <div id="opcoesContainer" class="d-grid gap-2">
-                    </div>
+                <div class="small text-white-50 d-flex align-items-center gap-2">
+                    <span class="live-dot"></span>
+                    <span>Ao vivo • Atualizado às <strong class="text-white" id="lblAtualizado"><?= $initialData['atualizado_em'] ?></strong></span>
+                    <?php if ($cargo !== 'comum'): ?>
+                        <span class="d-none d-sm-inline">• Toque no quarto para ver detalhes</span>
+                    <?php endif; ?>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-danger w-100" data-bs-dismiss="modal">Voltar</button>
-                </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-success gate-btn shadow-sm" onclick="acionarPortao('entrada')">
+                    <i class="bi bi-arrow-up-circle-fill"></i> Portão Entrada
+                </button>
+                <button type="button" class="btn btn-danger gate-btn shadow-sm" onclick="acionarPortao('saida')">
+                    <i class="bi bi-arrow-down-circle-fill"></i> Portão Saída
+                </button>
+                <button type="button" class="btn btn-outline-light gate-btn" id="btnAtualizar" onclick="atualizarQuartos(true)">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
             </div>
         </div>
     </div>
 
-    <div class="modal fade" id="detalhesQuartoModal" tabindex="-1" aria-labelledby="detalhesQuartoModalLabel"
-        aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header bg-primary text-white">
-                    <h5 class="modal-title" id="detalhesQuartoModalLabel">Detalhes da Última Locação</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
-                        aria-label="Fechar"></button>
+    <!-- Barra de Filtros Rápidos -->
+    <div class="filter-bar mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap gap-2" id="filtroChips">
+            <button type="button" class="status-chip" data-filtro="todos">Todos <span class="chip-cnt" id="cntTodos">0</span></button>
+            <button type="button" class="status-chip" data-filtro="ocupado">Ocupados <span class="chip-cnt" id="cntOcupado">0</span></button>
+            <button type="button" class="status-chip" data-filtro="livre">Livres <span class="chip-cnt" id="cntLivre">0</span></button>
+            <button type="button" class="status-chip" data-filtro="limpeza">Limpeza <span class="chip-cnt" id="cntLimpeza">0</span></button>
+            <button type="button" class="status-chip" data-filtro="reservado">Reservados <span class="chip-cnt" id="cntReservado">0</span></button>
+            <button type="button" class="status-chip" data-filtro="manutencao">Manutenção <span class="chip-cnt" id="cntManutencao">0</span></button>
+        </div>
+        <div class="small text-muted fw-semibold d-none d-lg-block" id="lblMostrando"></div>
+    </div>
+
+    <!-- Grid de Quartos (Renderizado dinamicamente + atualizado via AJAX) -->
+    <div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-5 row-cols-xl-6 g-3" id="gridQuartos"></div>
+
+    <?php if ($cargo === 'comum'): ?>
+        <div class="text-center mt-4 mb-3">
+            <button onclick="window.location.href='index.php'" class="btn btn-dark rounded-pill px-4 py-2 fw-semibold shadow-sm">
+                <i class="bi bi-box-arrow-left me-2"></i> Voltar para o Login
+            </button>
+        </div>
+    <?php endif; ?>
+</div>
+
+<!-- Modal de Ações do Quarto -->
+<div class="modal fade" id="menuSuspensoModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 18px; overflow: hidden;">
+            <div class="modal-header text-white" style="background: #0f172a;">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0">Suíte <span id="quartoModalNumero"></span></h5>
+                    <small class="text-white-50" id="quartoModalSub"></small>
                 </div>
-                <div class="modal-body" id="detalhesQuartoBody">
-                    <div class="text-center p-5">
-                        <div class="spinner-border text-primary" role="status"><span
-                                class="visually-hidden">Carregando...</span></div>
-                        <p class="mt-2">Carregando...</p>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
-                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body p-3 bg-light">
+                <div id="opcoesContainer" class="d-grid gap-2"></div>
+            </div>
+            <div class="modal-footer bg-white border-top-0 pt-0">
+                <button type="button" class="btn btn-outline-secondary w-100 rounded-3 fw-semibold" data-bs-dismiss="modal">Cancelar</button>
             </div>
         </div>
     </div>
+</div>
 
-    <footer class="page-footer text-center bg-light">
-        <?php
-        if ($cargo !== 'comum') {
-            include 'menu.php'; // Inclui o menu de navegação
-        } else {
-            echo '<div class="text-center my-4">
-                            <button onclick="window.location.href=\'index.php\'" class="btn btn-primary btn-lg shadow">
-                                <i class="fas fa-sign-in-alt me-2"></i> Voltar para o Login
-                            </button>
-                        </div>';
+<!-- Modal Detalhes da Última Locação -->
+<div class="modal fade" id="detalhesQuartoModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; overflow: hidden;">
+            <div class="modal-header text-white" style="background: #0f172a;">
+                <h5 class="modal-title fw-bold" id="detalhesQuartoModalLabel">Detalhes do Quarto</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body" id="detalhesQuartoBody"></div>
+            <div class="modal-footer bg-white">
+                <button type="button" class="btn btn-secondary btn-sm px-4" data-bs-dismiss="modal">Fechar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast Zone -->
+<div class="position-fixed top-0 start-50 translate-middle-x p-3" style="z-index: 1080;" id="toastZone"></div>
+
+<?php if ($cargo !== 'comum') { include 'menu.php'; } ?>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+const CARGO = <?= json_encode($cargo) ?>;
+let dadosQuartos = <?= json_encode($initialData, JSON_UNESCAPED_UNICODE) ?>;
+let filtroAtual = <?= json_encode($filtroInicial) ?>;
+let modalAcoes = null, modalDetalhes = null;
+
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+function formatarTempoDecorrido(ts, agoraTs) {
+    if (!ts) return '';
+    const diffMin = Math.max(0, Math.floor((agoraTs - ts) / 60));
+    if (diffMin < 1) return 'agora mesmo';
+    if (diffMin < 60) return `há ${diffMin}m`;
+    const h = Math.floor(diffMin / 60);
+    const m = diffMin % 60;
+    if (h < 24) return `há ${h}h ${String(m).padStart(2, '0')}m`;
+    const d = Math.floor(h / 24);
+    return `há ${d}d ${h % 24}h`;
+}
+
+function labelStatus(grupo) {
+    switch (grupo) {
+        case 'livre': return 'Livre';
+        case 'ocupado': return 'Ocupado';
+        case 'pernoite': return 'Pernoite';
+        case 'limpeza': return 'Limpeza';
+        case 'manutencao': return 'Manutenção';
+        case 'reservado': return 'Reservado';
+        default: return 'Ocupado';
+    }
+}
+
+function iconeStatus(grupo) {
+    switch (grupo) {
+        case 'livre': return 'bi-door-open-fill';
+        case 'ocupado':
+        case 'pernoite': return 'bi-moon-stars-fill';
+        case 'limpeza': return 'bi-stars';
+        case 'manutencao': return 'bi-tools';
+        case 'reservado': return 'bi-bookmark-check-fill';
+        default: return 'bi-door-closed-fill';
+    }
+}
+
+function mostrarToast(msg, tipo = 'dark') {
+    const zone = document.getElementById('toastZone');
+    const el = document.createElement('div');
+    el.className = `alert alert-${tipo} shadow-lg border-0 rounded-pill px-4 py-2 small fw-semibold mb-2`;
+    el.innerHTML = `<i class="bi bi-check-circle-fill me-2 text-success"></i>${msg}`;
+    zone.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+}
+
+function renderizarQuartos() {
+    const lista = dadosQuartos.quartos || [];
+    const agoraTs = dadosQuartos.agora_ts || Math.floor(Date.now() / 1000);
+    document.getElementById('lblAtualizado').textContent = dadosQuartos.atualizado_em || '--';
+
+    // Contadores nos chips
+    const cnt = { todos: lista.length, ocupado: 0, livre: 0, limpeza: 0, reservado: 0, manutencao: 0 };
+    lista.forEach(q => {
+        if (q.grupo === 'ocupado' || q.grupo === 'pernoite') cnt.ocupado++;
+        else if (cnt[q.grupo] !== undefined) cnt[q.grupo]++;
+    });
+    document.getElementById('cntTodos').textContent = cnt.todos;
+    document.getElementById('cntOcupado').textContent = cnt.ocupado;
+    document.getElementById('cntLivre').textContent = cnt.livre;
+    document.getElementById('cntLimpeza').textContent = cnt.limpeza;
+    document.getElementById('cntReservado').textContent = cnt.reservado;
+    document.getElementById('cntManutencao').textContent = cnt.manutencao;
+
+    document.querySelectorAll('#filtroChips .status-chip').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.filtro === filtroAtual);
+    });
+
+    const filtrados = lista.filter(q => {
+        if (filtroAtual === 'todos') return true;
+        if (filtroAtual === 'ocupado') return q.grupo === 'ocupado' || q.grupo === 'pernoite';
+        return q.grupo === filtroAtual;
+    });
+
+    document.getElementById('lblMostrando').textContent = `Exibindo ${filtrados.length} de ${lista.length} suítes`;
+
+    const grid = document.getElementById('gridQuartos');
+    if (!filtrados.length) {
+        grid.innerHTML = `<div class="col-12"><div class="alert alert-light border text-center py-4 text-muted mb-0">Nenhum quarto com o status selecionado.</div></div>`;
+        return;
+    }
+
+    grid.innerHTML = filtrados.map(q => {
+        const tempo = formatarTempoDecorrido(q.ts, agoraTs);
+        const clickCard = (CARGO !== 'comum') ? `onclick="carregarDadosQuarto(${q.num})"` : `onclick="abrirMenuAcoes(${q.num})"`;
+        return `
+            <div class="col">
+                <div class="suite-card ${q.grupo}" ${clickCard}>
+                    <div class="suite-head">
+                        <span class="suite-num">${q.num}</span>
+                        <span class="suite-tipo" title="${escHtml(q.tipo)}">${escHtml(q.tipo)}</span>
+                    </div>
+                    <div class="suite-body">
+                        <i class="bi ${iconeStatus(q.grupo)} fs-3 mb-1"></i>
+                        <div class="suite-status-lbl">${labelStatus(q.grupo)}</div>
+                        <div class="suite-tempo">${tempo || escHtml(q.hora)}</div>
+                        <div style="font-size:0.68rem;opacity:0.75;">${escHtml(q.hora)}</div>
+                    </div>
+                    <div class="suite-foot">
+                        <button type="button" class="btn-suite-acao" onclick="event.stopPropagation(); abrirMenuAcoes(${q.num});">
+                            <i class="bi bi-sliders2"></i> Ações
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function atualizarQuartos(manual = false) {
+    const btn = document.getElementById('btnAtualizar');
+    if (manual && btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    }
+    try {
+        dadosQuartos = await fetch('quartos.php?ajax=1', { credentials: 'same-origin' }).then(r => r.json());
+        renderizarQuartos();
+    } catch (e) {
+        if (manual) mostrarToast('Erro ao atualizar quartos.', 'danger');
+    } finally {
+        if (manual && btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
         }
-        ?>
-    </footer>
+    }
+}
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
-        integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
-        crossorigin="anonymous"></script>
+async function enviarComando(acao, destino, descricaoToast) {
+    const comando = encodeURIComponent(acao + ' ' + destino);
+    mostrarToast(descricaoToast);
+    try {
+        await fetch('requisicao.php?dados=' + comando, { credentials: 'same-origin' });
+        // Reconsulta automaticamente após o Java processar o MQTT
+        setTimeout(() => atualizarQuartos(false), 1500);
+        setTimeout(() => atualizarQuartos(false), 3500);
+    } catch (e) {
+        mostrarToast('Erro ao enviar comando para o servidor.', 'danger');
+    }
+}
 
-    <script>
-        function carregarDadosQuarto(numeroQuarto) {
-            const modalDetalhes = new bootstrap.Modal(document.getElementById('detalhesQuartoModal'));
-            const modalBody = document.getElementById('detalhesQuartoBody');
+function acionarPortao(lado) {
+    const label = lado === 'entrada' ? 'Portão de Entrada acionado!' : 'Portão de Saída acionado!';
+    enviarComando('abrir', lado, label);
+}
 
-            // 1. Prepara o modal para carregamento
-            document.getElementById('detalhesQuartoModalLabel').innerText = `Detalhes do Quarto ${numeroQuarto}`;
-            modalBody.innerHTML = '<div class="text-center p-5"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Carregando...</span></div><p class="mt-2">Carregando dados do Quarto...</p></div>';
-            modalDetalhes.show();
+function abrirMenuAcoes(numQuarto) {
+    const q = (dadosQuartos.quartos || []).find(item => item.num === numQuarto);
+    if (!q) return;
 
-            // 2. Faz a requisição AJAX
-            var xhr = new XMLHttpRequest();
-            xhr.onreadystatechange = function () {
-                if (xhr.readyState === 4) {
-                    if (xhr.status === 200) {
-                        // 3. Insere o conteúdo no corpo do modal
-                        modalBody.innerHTML = xhr.responseText;
+    document.getElementById('quartoModalNumero').textContent = q.num;
+    document.getElementById('quartoModalSub').textContent = `${q.tipo} • Status atual: ${labelStatus(q.grupo)}`;
 
-                        // Opcional: Ajustar a visualização dos dados (se vierem em um formato muito bruto)
-                        // Você precisará garantir que o obter_dados_quarto.php retorne um HTML mais limpo e com classes Bootstrap (ver próximo passo)
+    const container = document.getElementById('opcoesContainer');
+    container.innerHTML = '';
 
-                    } else {
-                        modalBody.innerHTML = '<div class="alert alert-danger text-center">Erro ao carregar dados do quarto. Status: ' + xhr.status + '</div>';
-                    }
-                }
-            };
-            xhr.open("POST", "obter_dados_quarto.php", true);
-            xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
-            xhr.send("numeroquarto=" + numeroQuarto);
-        }
-    </script>
+    function addBtn(texto, icone, acao, btnClass) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `btn modal-action-btn ${btnClass}`;
+        b.innerHTML = `<i class="bi ${icone}"></i> ${texto}`;
+        b.onclick = () => {
+            if (modalAcoes) modalAcoes.hide();
+            enviarComando(acao, q.num, `"${texto}" enviado para a Suíte ${q.num}!`);
+        };
+        container.appendChild(b);
+    }
 
-    <script>
-        var listaQuartos = <?php echo json_encode($listaQuartos); ?>;
-        var cargo = "<?php echo $cargo; ?>";
-        var filial = "<?php echo $filial; ?>";
-        var quartoClicado = null;
-        var idClicado = null;
-        var enviarAcaoExecutada = false;
+    // Sempre permite abrir/fechar o portão da suíte
+    addBtn('Abrir / Fechar Portão', 'bi-door-open-fill', 'abrir', 'btn-dark');
 
-        function setarIdClicado(idBotao) {
-            idClicado = idBotao;
-        }
+    switch (q.status) {
+        case 'limpeza':
+            addBtn('Disponibilizar Quarto', 'bi-check-circle-fill', 'disponibilizar', 'btn-success');
+            addBtn('Iniciar Manutenção', 'bi-tools', 'manutencao', 'btn-secondary');
+            addBtn('Reservar Quarto', 'bi-bookmark-check-fill', 'reservar', 'btn-primary');
+            break;
+        case 'manutencao':
+            addBtn('Disponibilizar Quarto', 'bi-check-circle-fill', 'disponibilizar', 'btn-success');
+            break;
+        case 'livre':
+            addBtn('Iniciar Locação', 'bi-play-circle-fill', 'locar', 'btn-success');
+            addBtn('Reservar Quarto', 'bi-bookmark-check-fill', 'reservar', 'btn-primary');
+            addBtn('Iniciar Manutenção', 'bi-tools', 'manutencao', 'btn-secondary');
+            break;
+        case 'reservado':
+            addBtn('Disponibilizar Quarto', 'bi-check-circle-fill', 'disponibilizar', 'btn-success');
+            break;
+        default: // ocupado / ocupado-pernoite
+            const aCheckout = document.createElement('a');
+            aCheckout.className = 'btn modal-action-btn btn-danger mt-1';
+            aCheckout.href = 'checkout.php?quarto=' + encodeURIComponent(q.num);
+            aCheckout.innerHTML = '<i class="bi bi-cash-stack"></i> Encerrar Locação (Checkout)';
+            container.appendChild(aCheckout);
+            break;
+    }
 
-        function enviarAcao() {
-            if (enviarAcaoExecutada) {
-                console.log('Ação já foi executada.');
-                return;
-            }
-            if (idClicado === null || quartoClicado === null) {
-                console.error('Ação ou quarto não definidos.');
-                return;
-            }
+    if (!modalAcoes) modalAcoes = new bootstrap.Modal(document.getElementById('menuSuspensoModal'));
+    modalAcoes.show();
+}
 
-            enviarAcaoExecutada = true;
-            var acao = encodeURIComponent(idClicado + ' ' + quartoClicado);
+function carregarDadosQuarto(numeroQuarto) {
+    if (!modalDetalhes) modalDetalhes = new bootstrap.Modal(document.getElementById('detalhesQuartoModal'));
+    const body = document.getElementById('detalhesQuartoBody');
+    document.getElementById('detalhesQuartoModalLabel').textContent = `Detalhes da Suíte ${numeroQuarto}`;
+    body.innerHTML = '<div class="text-center p-5 text-muted"><div class="spinner-border text-primary mb-2"></div><div>Carregando dados da suíte...</div></div>';
+    modalDetalhes.show();
 
-            // 1. Lógica para definir a página de requisição baseada na filial
-            let paginaRequisicao = '';
+    fetch('obter_dados_quarto.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'numeroquarto=' + encodeURIComponent(numeroQuarto),
+        credentials: 'same-origin'
+    })
+    .then(r => r.text())
+    .then(html => { body.innerHTML = html; })
+    .catch(() => { body.innerHTML = '<div class="alert alert-danger text-center">Erro ao carregar dados do quarto.</div>'; });
+}
 
-            paginaRequisicao = 'requisicao.php';
-            //if (filial === 'toledo') {
+// Listeners de filtro
+document.querySelectorAll('#filtroChips .status-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+        filtroAtual = btn.dataset.filtro;
+        renderizarQuartos();
+    });
+});
 
-            //} else if (filial === 'xanxere') {
-            //    paginaRequisicao = 'requisicaoXanxere.php';
-            //} else if (filial === 'abelardo') {
-            //    paginaRequisicao = 'requisicaoAbelardo.php';
-            //} else {
-            //    console.error('Filial desconhecida. Usando página padrão.');
-
-            //}
-
-            // 2. Monta a URL completa
-            // ATENÇÃO: Se suas páginas de requisição não estiverem na raiz do domínio, ajuste o caminho.
-            var url = 'http://motelinteligente.com/' + paginaRequisicao + '?dados=' + acao;
-
-            let alertDiv = document.createElement('div');
-            alertDiv.className = 'alert alert-dark alert-dismissible fade show fixed-top mx-auto mt-3 shadow-lg';
-            alertDiv.style.maxWidth = '300px';
-            alertDiv.style.zIndex = '1050';
-            alertDiv.setAttribute('role', 'alert');
-            alertDiv.innerHTML = '<strong>Sucesso!</strong> Ação de "' + idClicado + '" no Quarto ' + quartoClicado + ' enviada para ' + paginaRequisicao + '!';
-            document.body.appendChild(alertDiv);
-
-
-            setTimeout(function () {
-                window.location.href = url;
-            }, 1000);
-        }
-
-        function abrirMenuSuspensoModal(botao) {
-            quartoClicado = botao.getAttribute('data-numero');
-            document.getElementById('quartoModalNumero').innerText = quartoClicado;
-            let opcoesContainer = document.getElementById('opcoesContainer');
-            opcoesContainer.innerHTML = '';
-
-            function criarBotaoModal(texto, acao, corClass = 'btn-primary') {
-                let botao = document.createElement('button');
-                botao.innerText = texto;
-                botao.className = 'btn btn-lg ' + corClass;
-                botao.onclick = function () {
-                    setarIdClicado(acao);
-                    var modalEl = document.getElementById('menuSuspensoModal');
-                    var modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
-                    modal.hide();
-                    enviarAcao();
-                };
-                return botao;
-            }
-
-            var statusAtual = listaQuartos.find(quarto => quarto.numeroQuarto === quartoClicado).status;
-
-            // Lógica de botões
-            switch (statusAtual) {
-                case 'limpeza':
-                    opcoesContainer.appendChild(criarBotaoModal('Abrir/Fechar Portão', 'abrir', 'btn-dark'));
-                    opcoesContainer.appendChild(criarBotaoModal('Iniciar Manutenção', 'manutencao', 'btn-secondary'));
-                    opcoesContainer.appendChild(criarBotaoModal('Reservar Quarto', 'reservar', 'btn-info'));
-                    opcoesContainer.appendChild(criarBotaoModal('Disponibilizar Quarto', 'disponibilizar', 'btn-success'));
-                    break;
-                case 'manutencao':
-                    opcoesContainer.appendChild(criarBotaoModal('Abrir/Fechar Portão', 'abrir', 'btn-dark'));
-                    opcoesContainer.appendChild(criarBotaoModal('Disponibilizar Quarto', 'disponibilizar', 'btn-success'));
-                    break;
-                case 'livre':
-                    opcoesContainer.appendChild(criarBotaoModal('Abrir/Fechar Portão', 'abrir', 'btn-dark'));
-                    opcoesContainer.appendChild(criarBotaoModal('Iniciar Locação', 'locar', 'btn-success'));
-                    opcoesContainer.appendChild(criarBotaoModal('Iniciar Manutenção', 'manutencao', 'btn-secondary'));
-                    opcoesContainer.appendChild(criarBotaoModal('Reservar Quarto', 'reservar', 'btn-info'));
-                    break;
-                case 'reservado':
-                    opcoesContainer.appendChild(criarBotaoModal('Abrir/Fechar Portão', 'abrir', 'btn-dark'));
-                    opcoesContainer.appendChild(criarBotaoModal('Disponibilizar Quarto', 'disponibilizar', 'btn-success'));
-                    break;
-                default: // 'ocupado', 'ocupado-pernoite'
-                    opcoesContainer.appendChild(criarBotaoModal('Abrir/Fechar Portão', 'abrir', 'btn-dark'));
-                    
-                    let btnCheckout = document.createElement('a');
-                    btnCheckout.innerText = 'Encerrar Locação';
-                    btnCheckout.className = 'btn btn-lg btn-danger mt-2';
-                    btnCheckout.href = 'checkout.php?quarto=' + quartoClicado;
-                    opcoesContainer.appendChild(btnCheckout);
-                    break;
-            }
-
-            var myModal = new bootstrap.Modal(document.getElementById('menuSuspensoModal'));
-            myModal.show();
-        }
-
-        // Eventos dos botões Entrada/Saída
-        document.getElementById('botao-entrada').addEventListener('click', function (event) {
-            setarIdClicado('abrir');
-            quartoClicado = 'entrada';
-            enviarAcao();
-        });
-
-        document.getElementById('botao-saida').addEventListener('click', function (event) {
-            setarIdClicado('abrir');
-            quartoClicado = 'saida';
-            enviarAcao();
-        });
-    </script>
+// Init + auto-refresh silencioso a cada 15s
+renderizarQuartos();
+setInterval(() => {
+    if (!document.hidden) atualizarQuartos(false);
+}, 15000);
+</script>
 </body>
-
 </html>
