@@ -21,6 +21,9 @@ function miRelatorioAtivo($pagina_ativa) {
 }
 ?>
 <style>
+    body {
+        padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important;
+    }
     .mi-bottom-nav {
         position: fixed;
         left: 0;
@@ -139,6 +142,7 @@ function miRelatorioAtivo($pagina_ativa) {
         margin: 6px 8px;
     }
     @media print {
+        body { padding-bottom: 0 !important; }
         .mi-bottom-nav, .bottom-navbar { display: none !important; }
     }
 </style>

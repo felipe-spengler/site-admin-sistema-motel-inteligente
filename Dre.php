@@ -1,82 +1,65 @@
 <?php
 date_default_timezone_set('America/Sao_Paulo');
 
-// Função para formatar a data no formato MySQL (Y-m-d H:i:s)
-function formatarData($data, $horaInicial = true)
-{
-    // Divide a data em dia, mês e ano
-    $partes = explode('/', $data);
-    $dia = $partes[0];
-    $mes = $partes[1];
-    $ano = $partes[2];
-
-    // Verifica se devemos adicionar a hora 00:00:00 ou 23:59:59
+function formatarDataDre($data, $horaInicial = true) {
     $hora = $horaInicial ? '00:00:00' : '23:59:59';
-
-    // Formata a data e hora de acordo com o formato MySQL
-    return sprintf('%04d-%02d-%02d %s', $ano, $mes, $dia, $hora);
-}
-$selectedPeriod = 'this_month';
-// Verifica se foi recebido um valor por método POST
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST["period"])) {
-    $selectedPeriod = $_POST["period"];
-    $period = $_POST["period"];
-    switch ($period) {
-        case "7":
-            $dataInicio = date('Y-m-d', strtotime('-7 days')) . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "15":
-            $dataInicio = date('Y-m-d', strtotime('-15 days')) . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "30":
-            $dataInicio = date('Y-m-d', strtotime('-30 days')) . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "this_month":
-            $dataInicio = date('Y-m-01') . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-
-
-            break;
-        case "last_month":
-            $dataInicio = date('Y-m-01', strtotime('-1 month')) . ' 00:00:00';
-            $dataFim = date('Y-m-t', strtotime('-1 month')) . ' 23:59:59';
-            break;
-        case "this_year":
-            $dataInicio = date('Y-01-01') . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "custom":
-            // Verifica se foram enviados dados de período personalizado
-            if (isset($_POST["data_inicio"]) && isset($_POST["data_fim"])) {
-                // Para adicionar a hora 00:00:00
-                $dataInicio = formatarData($_POST["data_inicio"], true);
-
-                // Para adicionar a hora 23:59:59
-                $dataFim = formatarData($_POST["data_fim"], false);
-
-            } else {
-                // Se não foram recebidos dados, assumir período "Este Mês"
-                $dataInicio = date('Y-m-01') . ' 00:00:00';
-                $dataFim = date('Y-m-d') . ' 23:59:59';
-            }
-            break;
-        default:
-            // Se nenhum dos casos corresponder, assume-se "Este Mês"
-            $dataInicio = date('Y-m-01') . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $data)) {
+        return $data . ' ' . $hora;
     }
-} else {
-    // Se não foi recebido nenhum valor, assume-se "Este Mês"
-    $dataInicio = date('Y-m-01') . ' 00:00:00';
-    $dataFim = date('Y-m-d') . ' 23:59:59';
+    $partes = explode('/', $data);
+    if (count($partes) === 3) {
+        return sprintf('%04d-%02d-%02d %s', (int)$partes[2], (int)$partes[1], (int)$partes[0], $hora);
+    }
+    return date('Y-m-d') . ' ' . $hora;
+}
+
+$selectedPeriod = $_POST["period"] ?? $_GET["period"] ?? 'this_month';
+$customIniRaw = $_POST["data_inicio"] ?? $_GET["data_inicio"] ?? '';
+$customFimRaw = $_POST["data_fim"] ?? $_GET["data_fim"] ?? '';
+
+switch ($selectedPeriod) {
+    case "today":
+        $dataInicio = date('Y-m-d') . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "7":
+        $dataInicio = date('Y-m-d', strtotime('-7 days')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "15":
+        $dataInicio = date('Y-m-d', strtotime('-15 days')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "30":
+        $dataInicio = date('Y-m-d', strtotime('-30 days')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "last_month":
+        $dataInicio = date('Y-m-01', strtotime('-1 month')) . ' 00:00:00';
+        $dataFim = date('Y-m-t', strtotime('-1 month')) . ' 23:59:59';
+        break;
+    case "this_year":
+        $dataInicio = date('Y-01-01') . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "custom":
+        if (!empty($customIniRaw) && !empty($customFimRaw)) {
+            $dataInicio = formatarDataDre($customIniRaw, true);
+            $dataFim = formatarDataDre($customFimRaw, false);
+        } else {
+            $dataInicio = date('Y-m-01') . ' 00:00:00';
+            $dataFim = date('Y-m-d') . ' 23:59:59';
+        }
+        break;
+    case "this_month":
+    default:
+        $selectedPeriod = 'this_month';
+        $dataInicio = date('Y-m-01') . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
 }
 
 include 'verificar_acesso.php';
-// Verifica se o cookie da filial existe
 if (!isset($_COOKIE["usuario_filial"])) {
     header("Location: index.php");
     exit();
@@ -84,7 +67,6 @@ if (!isset($_COOKIE["usuario_filial"])) {
 
 $filial = $_COOKIE["usuario_filial"];
 
-// Inclui a conexão correta
 switch ($filial) {
     case "abelardo":
         include 'conexaoAbelardo.php';
@@ -102,615 +84,592 @@ switch ($filial) {
         die("Filial inválida.");
 }
 
-
 $conexao = conectarAoBanco();
-
 $paginaAtual = basename($_SERVER['PHP_SELF']);
 verificarCookie($conexao, $paginaAtual);
 verificarCargoUsuario(['admin', 'gerente']);
+
 if ($conexao === null) {
-    return ["erro" => true, "mensagem" => "Erro na conexão com o banco de dados."];
-} else {
-    $idCaixas = obterIdCaixa($conexao, $dataInicio, $dataFim);
-
-    $numLocacoes = obterTotalLocacoes($conexao, $idCaixas);
-    $valorAcresDesc = calcularDescontoAcrescimo($conexao, $idCaixas);
-    $diferencaDias = diferencaDias($dataInicio, $dataFim);
-    if ($diferencaDias === 0) {
-        $mediaLocacoes = 0;
-    } else {
-        $mediaLocacoes = $numLocacoes / $diferencaDias;
-    }
-
-    $numDias = calcularNumeroDias($dataInicio, $dataFim);
-    $medias = calcularMedias($conexao, $idCaixas);
-    $faturamentoAtual = $medias["faturamentoTotal"];
-    $faturamentoMes = obterFaturamentoMes($conexao, $dataInicio, $dataFim);
-    if ($diferencaDias === 0) {
-        $mediaFaturamento = 0;
-    } else {
-        $mediaFaturamento = $faturamentoAtual / $diferencaDias;
-    }
-
+    die("Erro na conexão com o banco de dados.");
 }
 
-$conexao->close();
-
-
-function obterIdCaixa($conexao, $dataInicio, $dataFim)
-{
-
-    $sql = "SELECT id FROM caixa WHERE horaabre >= '$dataInicio' AND horaabre <= '$dataFim'";
-
-    $result = $conexao->query($sql);
-
-    if ($result) {
-        $idCaixas = array();
-
-        while ($row = $result->fetch_assoc()) {
-            $idCaixas[] = $row['id'];
-        }
-
-        return $idCaixas;
-    } else {
-        return array();
+function obterIdCaixa($conexao, $dataInicio, $dataFim) {
+    $stmt = $conexao->prepare("SELECT id FROM caixa WHERE horaabre >= ? AND horaabre <= ?");
+    if (!$stmt) return [];
+    $stmt->bind_param("ss", $dataInicio, $dataFim);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $ids = [];
+    while ($row = $res->fetch_assoc()) {
+        $ids[] = (int)$row['id'];
     }
+    $stmt->close();
+    return $ids;
 }
-function obterFaturamentoMes($conexao, $dataInicio, $dataFim)
-{
-    // Obter todos os caixas no período
-    $sql = "SELECT id FROM caixa WHERE horaabre >= '$dataInicio' AND horaabre <= '$dataFim'";
-    $result = $conexao->query($sql);
-    $faturamento = 0;
-    
-    if ($result && $result->num_rows > 0) {
-        $idsArray = array();
-        while ($row = $result->fetch_assoc()) {
-            $idsArray[] = $row['id'];
-        }
-        $ids = implode(",", $idsArray);
-        
-        $sqlLoc = "SELECT SUM(pagodinheiro + pagopix + pagocartao) as soma FROM registralocado WHERE idcaixaatual IN ($ids)";
-        $resLoc = $conexao->query($sqlLoc);
-        $somaLoc = 0;
-        if ($resLoc && $rowLoc = $resLoc->fetch_assoc()) {
-            $somaLoc = (float)($rowLoc['soma'] ?? 0.00);
-        }
-        
-        $sqlAv = "SELECT SUM(valortotal) as soma FROM vendas_avulsas WHERE idcaixa IN ($ids) AND tipo != 'adiantamento'";
-        $resAv = $conexao->query($sqlAv);
-        $somaAv = 0;
-        if ($resAv && $rowAv = $resAv->fetch_assoc()) {
-            $somaAv = (float)($rowAv['soma'] ?? 0.00);
-        }
-        
-        $faturamento = $somaLoc + $somaAv;
+
+function obterFaturamentoMes($conexao, $idCaixas) {
+    if (empty($idCaixas)) return 0.0;
+    $ids = implode(",", $idCaixas);
+
+    $somaLoc = 0.0;
+    $resLoc = $conexao->query("SELECT COALESCE(SUM(pagodinheiro + pagopix + pagocartao), 0) AS soma FROM registralocado WHERE idcaixaatual IN ($ids)");
+    if ($resLoc && $rowLoc = $resLoc->fetch_assoc()) {
+        $somaLoc = (float)$rowLoc['soma'];
     }
-    return $faturamento;
+
+    $somaAv = 0.0;
+    $resAv = @$conexao->query("SELECT COALESCE(SUM(valortotal), 0) AS soma FROM vendas_avulsas WHERE idcaixa IN ($ids) AND tipo != 'adiantamento'");
+    if ($resAv && $rowAv = $resAv->fetch_assoc()) {
+        $somaAv = (float)$rowAv['soma'];
+    }
+
+    return $somaLoc + $somaAv;
 }
-function diferencaDias($dataInicio, $dataFim)
-{
-    // Converte as datas para objetos DateTime
+
+function diferencaDias($dataInicio, $dataFim) {
     $inicio = new DateTime($dataInicio);
     $fim = new DateTime($dataFim);
-
-    // Calcula a diferença em dias
-    $diferenca = $fim->diff($inicio)->days;
-
-    return $diferenca;
+    return (int)$fim->diff($inicio)->days;
 }
 
-function obterTotalLocacoes($conexao, $idCaixas)
-{
-    if (empty($idCaixas)) {
-        return 0; // Retorna 0 se o array estiver vazio
-    }
+function calcularNumeroDias($dataInicio, $dataFim) {
+    $diferencaSegundos = strtotime($dataFim) - strtotime($dataInicio);
+    return max(1, (int)round($diferencaSegundos / 86400));
+}
 
+function obterTotalLocacoes($conexao, $idCaixas) {
+    if (empty($idCaixas)) return 0;
     $ids = implode(",", $idCaixas);
-
-    $sql = "SELECT SUM((SELECT COUNT(*) FROM registralocado WHERE idcaixaatual IN ($ids))) as totalLocacoes";
-
-
-    $result = $conexao->query($sql);
-
-    if ($result) {
-        $row = $result->fetch_assoc();
-        return ($row['totalLocacoes'] != null) ? $row['totalLocacoes'] : 0;
-    } else {
-        return 0;
+    $res = $conexao->query("SELECT COUNT(*) AS totalLocacoes FROM registralocado WHERE idcaixaatual IN ($ids)");
+    if ($res && $row = $res->fetch_assoc()) {
+        return (int)($row['totalLocacoes'] ?? 0);
     }
+    return 0;
 }
-function calcularNumeroDias($dataInicio, $dataFim)
-{
-    // Converte as datas para o formato timestamp
-    $timestampInicio = strtotime($dataInicio);
-    $timestampFim = strtotime($dataFim);
 
-    // Calcula a diferença em segundos
-    $diferencaSegundos = $timestampFim - $timestampInicio;
-
-    // Converte a diferença de segundos para dias
-    $diferencaDias = round($diferencaSegundos / (60 * 60 * 24));
-
-    return $diferencaDias;
-}
-function calcularDescontoAcrescimo($conexao, $arrayDeIds)
-{
-    // Verifica se o array de IDs não está vazio
-    if (empty($arrayDeIds)) {
-        return ["descontos" => 0, "acrescimos" => 0];
-    }
-
-    // Converte o array de IDs para uma string para usar na cláusula IN
-    $ids = implode(',', $arrayDeIds);
-
-    $sql = "
-        SELECT j.tipo, j.valor
-        FROM justificativa j
-        JOIN registralocado r ON j.idlocacao = r.idlocacao
-        JOIN caixa c ON r.idcaixaatual = c.id
-        WHERE c.id IN ($ids)"; // Ajuste para considerar o intervalo de datas
-
-    $resultado = mysqli_query($conexao, $sql);
-
+function calcularDescontoAcrescimo($conexao, $idCaixas) {
+    if (empty($idCaixas)) return ["descontos" => 0.0, "acrescimos" => 0.0];
+    $ids = implode(',', $idCaixas);
+    $sql = "SELECT j.tipo, j.valor FROM justificativa j JOIN registralocado r ON j.idlocacao = r.idlocacao WHERE r.idcaixaatual IN ($ids)";
+    $resultado = @$conexao->query($sql);
+    $descontos = 0.0;
+    $acrescimos = 0.0;
     if ($resultado) {
-        $descontos = 0;
-        $acrescimos = 0;
-
-        // Processa os resultados e aplica o desconto/acréscimo
-        while ($row = mysqli_fetch_assoc($resultado)) {
-            if (!isset($row['tipo']) || !isset($row['valor'])) {
-                continue; // Se os dados não estiverem completos, ignora o item
-            }
-
-            $tipo = $row['tipo'];
-            $valor = $row['valor'];
-
-            if ($tipo === 'desconto') {
-                $descontos += $valor;
-            } elseif ($tipo === 'acrescimo') {
-                $acrescimos += $valor;
-            }
+        while ($row = $resultado->fetch_assoc()) {
+            $tipo = $row['tipo'] ?? '';
+            $valor = (float)($row['valor'] ?? 0);
+            if ($tipo === 'desconto') $descontos += $valor;
+            elseif ($tipo === 'acrescimo') $acrescimos += $valor;
         }
-
-        return [
-            "descontos" => $descontos,
-            "acrescimos" => $acrescimos
-        ];
-    } else {
-        // Se houve erro na execução da consulta
-        return ["descontos" => 0, "acrescimos" => 0];
     }
+    return ["descontos" => $descontos, "acrescimos" => $acrescimos];
 }
 
+function calcularMedias($conexao, $idCaixas) {
+    $vazio = [
+        "mediaValorConsumo" => 0.0, "mediaValorQuarto" => 0.0, "ticketMedioLocacoes" => 0.0,
+        "somaDinheiro" => 0.0, "somaCartao" => 0.0, "somaPix" => 0.0,
+        "somaValorConsumo" => 0.0, "somaConsumoSuites" => 0.0, "somaAvulsas" => 0.0,
+        "somaValorQuarto" => 0.0, "numRegistros" => 0,
+        "somaCartaoCredito" => 0.0, "somaCartaoDebito" => 0.0, "faturamentoTotal" => 0.0
+    ];
+    if (empty($idCaixas)) return $vazio;
 
-function calcularMedias($conexao, $idCaixas)
-{
-    if (empty($idCaixas)) {
-        return [
-            "mediaValorConsumo" => 0,
-            "mediaValorQuarto" => 0,
-            "ticketMedioLocacoes" => 0,
-            "somaDinheiro" => 0,
-            "somaCartao" => 0,
-            "somaPix" => 0,
-            "somaValorConsumo" => 0,
-            "somaValorQuarto" => 0,
-            "numRegistros" => 0,
-            "somaCartaoCredito" => 0,
-            "somaCartaoDebito" => 0,
-            "faturamentoTotal" => 0
-        ];
-    }
-
-    // Converte os IDs para uma string para a cláusula IN
     $ids = implode(",", $idCaixas);
+    $somaAvulsasConsumo = 0.0; $somaAvulsasDinheiro = 0.0; $somaAvulsasPix = 0.0;
+    $somaAvulsasCartao = 0.0; $somaAvulsasCredito = 0.0; $somaAvulsasDebito = 0.0;
 
-    // Somar dados de vendas_avulsas para os caixas no período
-    $somaAvulsasConsumo = 0;
-    $somaAvulsasDinheiro = 0;
-    $somaAvulsasPix = 0;
-    $somaAvulsasCartao = 0;
-    $somaAvulsasCredito = 0;
-    $somaAvulsasDebito = 0;
-
-    $sqlAvulsas = "SELECT formapagamento, tipo, SUM(valortotal) AS total 
-                   FROM vendas_avulsas 
-                   WHERE idcaixa IN ($ids) AND tipo != 'adiantamento'
-                   GROUP BY formapagamento, tipo";
-    $resultAvulsas = $conexao->query($sqlAvulsas);
-    if ($resultAvulsas) {
-        while ($rowAv = $resultAvulsas->fetch_assoc()) {
+    $resAv = @$conexao->query("SELECT formapagamento, tipo, SUM(valortotal) AS total FROM vendas_avulsas WHERE idcaixa IN ($ids) AND tipo != 'adiantamento' GROUP BY formapagamento, tipo");
+    if ($resAv) {
+        while ($rowAv = $resAv->fetch_assoc()) {
             $total = (float)$rowAv['total'];
-            $pgto = $rowAv['formapagamento'];
-            $tipo = $rowAv['tipo'];
-            
+            $pgto = strtolower(trim((string)$rowAv['formapagamento']));
             $somaAvulsasConsumo += $total;
-            
-            if ($tipo !== 'adiantamento') {
-                if ($pgto === 'dinheiro') {
-                    $somaAvulsasDinheiro += $total;
-                } else if ($pgto === 'pix') {
-                    $somaAvulsasPix += $total;
-                } else if ($pgto === 'credito') {
-                    $somaAvulsasCartao += $total;
-                    $somaAvulsasCredito += $total;
-                } else if ($pgto === 'debito') {
-                    $somaAvulsasCartao += $total;
-                    $somaAvulsasDebito += $total;
-                } else {
-                    $somaAvulsasCartao += $total;
-                }
-            }
+            if ($pgto === 'dinheiro') $somaAvulsasDinheiro += $total;
+            elseif ($pgto === 'pix') $somaAvulsasPix += $total;
+            elseif ($pgto === 'credito') { $somaAvulsasCartao += $total; $somaAvulsasCredito += $total; }
+            elseif ($pgto === 'debito') { $somaAvulsasCartao += $total; $somaAvulsasDebito += $total; }
+            else $somaAvulsasCartao += $total;
         }
     }
 
-    // Consulta SQL Corrigida:
-    // 1. Mantemos o JOIN com a tabela caixa e o filtro 'horafecha IS NOT NULL' conforme seu critério.
-    // 2. Removemos o LEFT JOIN direto com valorcartao para evitar a duplicação de somas (SUM).
-    // 3. Utilizamos subconsultas para obter os detalhes de crédito/débito sem inflar os valores de hospedagem.
     $consulta = "
         SELECT
-            SUM(r.valorconsumo) AS somaValorConsumo,
-            SUM(r.valorquarto) AS somaValorQuarto,
-            SUM(r.valorconsumo + r.valorquarto) AS somaLocacoes,
-            SUM(r.pagodinheiro) AS somaDinheiro,
-            SUM(r.pagocartao) AS somaCartao,
-            SUM(r.pagopix) AS somaPix,
-            -- COUNT(DISTINCT) garante a contagem correta de hospedagens únicas
+            COALESCE(SUM(r.valorconsumo), 0) AS somaValorConsumo,
+            COALESCE(SUM(r.valorquarto), 0) AS somaValorQuarto,
+            COALESCE(SUM(r.pagodinheiro), 0) AS somaDinheiro,
+            COALESCE(SUM(r.pagocartao), 0) AS somaCartao,
+            COALESCE(SUM(r.pagopix), 0) AS somaPix,
             COUNT(DISTINCT r.idlocacao) AS numRegistros,
-            
-            -- Buscamos os detalhes do cartão de forma independente
-            (SELECT COALESCE(SUM(vc.valorcredito), 0) 
-             FROM valorcartao vc 
-             JOIN registralocado r2 ON vc.idlocacao = r2.idlocacao 
-             WHERE r2.idcaixaatual IN ($ids)) AS somaCartaoCredito,
-             
-            (SELECT COALESCE(SUM(vc.valordebito), 0) 
-             FROM valorcartao vc 
-             JOIN registralocado r2 ON vc.idlocacao = r2.idlocacao 
-             WHERE r2.idcaixaatual IN ($ids)) AS somaCartaoDebito
-            
+            (SELECT COALESCE(SUM(vc.valorcredito), 0) FROM valorcartao vc JOIN registralocado r2 ON vc.idlocacao = r2.idlocacao WHERE r2.idcaixaatual IN ($ids)) AS somaCartaoCredito,
+            (SELECT COALESCE(SUM(vc.valordebito), 0) FROM valorcartao vc JOIN registralocado r2 ON vc.idlocacao = r2.idlocacao WHERE r2.idcaixaatual IN ($ids)) AS somaCartaoDebito
         FROM registralocado r
         JOIN caixa c ON r.idcaixaatual = c.id
         WHERE r.idcaixaatual IN ($ids)
     ";
+    $res = $conexao->query($consulta);
+    if (!$res) return $vazio;
+    $row = $res->fetch_assoc();
 
-    // Executa a consulta
-    $resultado = mysqli_query($conexao, $consulta);
+    $numReg = (int)($row['numRegistros'] ?? 0);
+    $somaConsSuites = (float)($row['somaValorConsumo'] ?? 0);
+    $somaQuarto = (float)($row['somaValorQuarto'] ?? 0);
+    $somaConsTotal = $somaConsSuites + $somaAvulsasConsumo;
+    $faturamentoTotal = $somaConsTotal + $somaQuarto;
 
-    if ($resultado) {
-        $row = mysqli_fetch_assoc($resultado);
-
-        // Faturamento total (Hospedagem + Consumo + Vendas Avulsas)
-        $faturamentoTotal = ($row['somaValorConsumo'] ?? 0) + $somaAvulsasConsumo + ($row['somaValorQuarto'] ?? 0);
-
-        return [
-            "mediaValorConsumo" => $row['numRegistros'] > 0 ? (($row['somaValorConsumo'] ?? 0) + $somaAvulsasConsumo) / $row['numRegistros'] : 0,
-            "mediaValorQuarto" => $row['numRegistros'] > 0 ? ($row['somaValorQuarto'] ?? 0) / $row['numRegistros'] : 0,
-            "ticketMedioLocacoes" => $row['numRegistros'] > 0 ? (($row['somaValorConsumo'] ?? 0) + $somaAvulsasConsumo + ($row['somaValorQuarto'] ?? 0)) / $row['numRegistros'] : 0,
-            "somaDinheiro" => ($row['somaDinheiro'] ?? 0) + $somaAvulsasDinheiro,
-            "somaCartao" => ($row['somaCartao'] ?? 0) + $somaAvulsasCartao,
-            "somaPix" => ($row['somaPix'] ?? 0) + $somaAvulsasPix,
-            "somaValorConsumo" => ($row['somaValorConsumo'] ?? 0) + $somaAvulsasConsumo,
-            "somaConsumoSuites" => $row['somaValorConsumo'] ?? 0,
-            "somaAvulsas" => $somaAvulsasConsumo,
-            "somaValorQuarto" => $row['somaValorQuarto'] ?? 0,
-            "numRegistros" => $row['numRegistros'],
-            "somaCartaoCredito" => ($row['somaCartaoCredito'] ?? 0) + $somaAvulsasCredito,
-            "somaCartaoDebito" => ($row['somaCartaoDebito'] ?? 0) + $somaAvulsasDebito,
-            "faturamentoTotal" => $faturamentoTotal
-        ];
-    } else {
-        // Retorno padrão em caso de erro na query
-        return [
-            "mediaValorConsumo" => 0, "mediaValorQuarto" => 0, "ticketMedioLocacoes" => 0,
-            "somaDinheiro" => 0, "somaCartao" => 0, "somaPix" => 0,
-            "somaCartaoCredito" => 0, "somaCartaoDebito" => 0,
-            "somaValorConsumo" => 0, "somaConsumoSuites" => 0, "somaAvulsas" => 0, "somaValorQuarto" => 0,
-            "numRegistros" => 0, "faturamentoTotal" => 0
-        ];
-    }
+    return [
+        "mediaValorConsumo" => $numReg > 0 ? $somaConsTotal / $numReg : 0.0,
+        "mediaValorQuarto" => $numReg > 0 ? $somaQuarto / $numReg : 0.0,
+        "ticketMedioLocacoes" => $numReg > 0 ? $faturamentoTotal / $numReg : 0.0,
+        "somaDinheiro" => (float)($row['somaDinheiro'] ?? 0) + $somaAvulsasDinheiro,
+        "somaCartao" => (float)($row['somaCartao'] ?? 0) + $somaAvulsasCartao,
+        "somaPix" => (float)($row['somaPix'] ?? 0) + $somaAvulsasPix,
+        "somaValorConsumo" => $somaConsTotal,
+        "somaConsumoSuites" => $somaConsSuites,
+        "somaAvulsas" => $somaAvulsasConsumo,
+        "somaValorQuarto" => $somaQuarto,
+        "numRegistros" => $numReg,
+        "somaCartaoCredito" => (float)($row['somaCartaoCredito'] ?? 0) + $somaAvulsasCredito,
+        "somaCartaoDebito" => (float)($row['somaCartaoDebito'] ?? 0) + $somaAvulsasDebito,
+        "faturamentoTotal" => $faturamentoTotal
+    ];
 }
-?>
 
+$idCaixas = obterIdCaixa($conexao, $dataInicio, $dataFim);
+$numLocacoes = obterTotalLocacoes($conexao, $idCaixas);
+$valorAcresDesc = calcularDescontoAcrescimo($conexao, $idCaixas);
+$diferencaDias = diferencaDias($dataInicio, $dataFim);
+$numDias = calcularNumeroDias($dataInicio, $dataFim);
+$medias = calcularMedias($conexao, $idCaixas);
+$faturamentoAtual = $medias["faturamentoTotal"];
+$faturamentoMes = obterFaturamentoMes($conexao, $idCaixas);
+$divisorDias = $diferencaDias > 0 ? $diferencaDias : 1;
+$mediaLocacoes = $numLocacoes / $divisorDias;
+$mediaFaturamento = $faturamentoAtual / $divisorDias;
+
+$dataInicioFmt = date('d/m/Y', strtotime($dataInicio));
+$dataFimFmt = date('d/m/Y', strtotime($dataFim));
+$dataInicioIso = date('Y-m-d', strtotime($dataInicio));
+$dataFimIso = date('Y-m-d', strtotime($dataFim));
+
+// Percentuais de composição e recebimentos
+$baseReceita = max(0.01, $medias["somaValorQuarto"] + $medias["somaValorConsumo"]);
+$pctQuarto = ($medias["somaValorQuarto"] / $baseReceita) * 100;
+$pctConsumo = ($medias["somaValorConsumo"] / $baseReceita) * 100;
+
+$basePagto = max(0.01, $medias["somaDinheiro"] + $medias["somaPix"] + $medias["somaCartao"]);
+$pctDin = ($medias["somaDinheiro"] / $basePagto) * 100;
+$pctPix = ($medias["somaPix"] / $basePagto) * 100;
+$pctCartao = ($medias["somaCartao"] / $basePagto) * 100;
+
+$conexao->close();
+?>
 <!DOCTYPE html>
 <html lang="pt-BR">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Demonstrativo de Resultado - DRE</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
-        integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="//code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css">
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.js"></script>
+    <title>Demonstrativo de Resultado (DRE) - Motel Inteligente</title>
     <link rel="icon" href="imagens/iconeMI.png" type="image/png" sizes="32x32">
-
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
-        /* Estilos customizados para melhorar o visual do Bootstrap */
+        :root {
+            --bg-page: #f4f7fb;
+            --card-bg: #ffffff;
+            --card-border: #e2e8f0;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --primary: #2563eb;
+            --emerald: #059669;
+            --purple: #7c3aed;
+            --amber: #d97706;
+            --cyan: #0891b2;
+        }
         body {
-            background-color: #f8f9fa;
-            /* Light grey background */
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-page);
+            color: var(--text-main);
         }
-
-        .main-container {
-            max-width: 960px;
-            /* Largura máxima para desktops */
-            margin-top: 20px;
-            margin-bottom: 20px;
+        .page-hero {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #fff;
+            border-radius: 16px;
+            padding: 20px 24px;
+            box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.35);
         }
-
-        .card {
-            margin-bottom: 15px;
-            border-radius: 0.5rem;
-            box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+        .glass-panel {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 15px 18px;
+            box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.08);
         }
-
-        .list-group-item {
+        .period-chip {
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            color: #334155;
+            font-weight: 600;
+            font-size: 0.8rem;
+            border-radius: 999px;
+            padding: 6px 14px;
+            transition: all 0.15s ease;
+        }
+        .period-chip:hover { background: #e2e8f0; color: #0f172a; }
+        .period-chip.active { background: #0f172a; border-color: #0f172a; color: #fff; }
+        .revenue-banner {
+            background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%);
+            color: #fff;
+            border-radius: 16px;
+            padding: 22px 24px;
+            box-shadow: 0 14px 30px -12px rgba(37, 99, 235, 0.45);
+        }
+        .kpi-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 14px 16px;
+            height: 100%;
+            box-shadow: 0 6px 16px -10px rgba(15, 23, 42, 0.07);
+            border-left-width: 4px;
+        }
+        .kpi-label {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 3px;
+        }
+        .kpi-value {
+            font-size: 1.38rem;
+            font-weight: 800;
+            color: var(--text-main);
+            line-height: 1.2;
+        }
+        .dre-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 20px -12px rgba(15, 23, 42, 0.1);
+            height: 100%;
+        }
+        .dre-card-header {
+            padding: 14px 18px;
+            background: #f8fafc;
+            border-bottom: 1px solid var(--card-border);
+            font-weight: 700;
+            font-size: 0.92rem;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .dre-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 0.75rem 1.25rem;
+            padding: 11px 18px;
+            border-bottom: 1px solid #f1f5f9;
+            font-size: 0.92rem;
         }
-
-        .list-group-item strong {
-            font-weight: 600;
+        .dre-row:last-child { border-bottom: none; }
+        .dre-row.sub {
+            padding: 8px 18px 8px 34px;
+            background: #fafcff;
+            font-size: 0.85rem;
+            color: #475569;
+        }
+        .dre-row.highlight {
+            background: #f1f5f9;
+            font-weight: 700;
+        }
+        .mini-bar {
+            height: 6px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+        .mini-bar > div { height: 100%; border-radius: 999px; }
+        @media print {
+            .no-print { display: none !important; }
+            body { background: #fff; }
         }
     </style>
 </head>
-
 <body>
-    <div class="container main-container">
-        <h3 class="text-center mb-4 text-primary">Demonstrativo de Resultado (DRE)</h3>
 
-        <div class="card shadow-sm mb-4">
-            <div class="card-body">
-                <form id="formDre" method="post" action="Dre.php" class="row g-3 align-items-end">
-                    <div class="col-md-4">
-                        <label for="period" class="form-label fw-bold">Selecione o Período</label>
-                        <select name="period" id="period" class="form-select">
-                            <option value="7" <?php echo ($selectedPeriod == '7' ? 'selected' : ''); ?>>Últimos 7 dias
-                            </option>
-                            <option value="15" <?php echo ($selectedPeriod == '15' ? 'selected' : ''); ?>>Últimos 15 dias
-                            </option>
-                            <option value="30" <?php echo ($selectedPeriod == '30' ? 'selected' : ''); ?>>Últimos 30 dias
-                            </option>
-                            <option value="this_month" <?php echo ($selectedPeriod == 'this_month' ? 'selected' : ''); ?>>
-                                Este Mês</option>
-                            <option value="last_month" <?php echo ($selectedPeriod == 'last_month' ? 'selected' : ''); ?>>
-                                Mês Passado</option>
-                            <option value="this_year" <?php echo ($selectedPeriod == 'this_year' ? 'selected' : ''); ?>>
-                                Anual (Este Ano)</option>
-                            <option value="custom" <?php echo ($selectedPeriod == 'custom' ? 'selected' : ''); ?>>Definir
-                                um Período</option>
-                        </select>
-                    </div>
+<div class="container-xl py-3" style="max-width: 1120px;">
+    <!-- Hero -->
+    <div class="page-hero mb-3 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <i class="bi bi-file-earmark-bar-graph-fill fs-4 text-info"></i>
+                <h4 class="mb-0 fw-bold">Demonstrativo de Resultado (DRE)</h4>
+            </div>
+            <div class="small text-white-50">
+                Unidade <strong class="text-white"><?= htmlspecialchars(ucfirst($filial)) ?></strong>
+                &nbsp;•&nbsp; Período: <strong class="text-white" id="lblPeriodoTopo"><?= $dataInicioFmt ?> a <?= $dataFimFmt ?></strong>
+            </div>
+        </div>
+        <div class="d-flex gap-2 no-print">
+            <button type="button" class="btn btn-light btn-sm fw-semibold" onclick="window.print()">
+                <i class="bi bi-printer me-1"></i> Imprimir / PDF
+            </button>
+        </div>
+    </div>
 
-                    <div id="custom_period" class="col-md-6 row g-2"
-                        style="display: <?php echo ($selectedPeriod == 'custom' ? 'flex' : 'none'); ?>;">
-                        <div class="col-sm-6">
-                            <label for="data_inicio" class="form-label fw-bold">Início</label>
-                            <input type="text" id="data_inicio" name="data_inicio" class="form-control"
-                                value="<?php echo ($selectedPeriod == 'custom' && isset($_POST['data_inicio']) ? htmlspecialchars($_POST['data_inicio']) : ''); ?>"
-                                placeholder="dd/mm/aaaa">
+    <!-- Filtros (100% AJAX) -->
+    <div class="glass-panel mb-3 no-print">
+        <form id="formDre" method="post" action="Dre.php">
+            <input type="hidden" name="period" id="inpPeriod" value="<?= htmlspecialchars($selectedPeriod) ?>">
+            <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+                <div class="d-flex flex-wrap gap-2" id="dreChips">
+                    <button type="button" class="period-chip <?= $selectedPeriod === 'today' ? 'active' : '' ?>" data-period="today">Hoje</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === '7' ? 'active' : '' ?>" data-period="7">7 dias</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === '15' ? 'active' : '' ?>" data-period="15">15 dias</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === '30' ? 'active' : '' ?>" data-period="30">30 dias</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === 'this_month' ? 'active' : '' ?>" data-period="this_month">Este Mês</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === 'last_month' ? 'active' : '' ?>" data-period="last_month">Mês Passado</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === 'this_year' ? 'active' : '' ?>" data-period="this_year">Este Ano</button>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <input type="date" id="data_inicio" name="data_inicio" class="form-control form-control-sm" style="width: 142px;" value="<?= htmlspecialchars($dataInicioIso) ?>">
+                    <span class="small text-muted fw-semibold">até</span>
+                    <input type="date" id="data_fim" name="data_fim" class="form-control form-control-sm" style="width: 142px;" value="<?= htmlspecialchars($dataFimIso) ?>">
+                    <button type="submit" id="btnAplicarDre" class="btn btn-primary btn-sm fw-semibold px-3">
+                        <i class="bi bi-search me-1"></i> Aplicar
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Conteúdo dinâmico atualizado via AJAX -->
+    <div id="dre-ajax-area" style="transition: opacity 0.2s ease;" data-periodo-fmt="<?= $dataInicioFmt ?> a <?= $dataFimFmt ?>" data-ini-iso="<?= $dataInicioIso ?>" data-fim-iso="<?= $dataFimIso ?>">
+
+        <!-- Banner Faturamento Total -->
+        <div class="revenue-banner mb-3">
+            <div class="row align-items-center g-3">
+                <div class="col-12 col-md-7">
+                    <div class="text-uppercase fw-bold small opacity-75">Faturamento Total no Período (<?= $numDias ?> <?= $numDias === 1 ? 'dia' : 'dias' ?>)</div>
+                    <div class="display-5 fw-bold my-1">R$ <?= number_format($faturamentoMes, 2, ',', '.') ?></div>
+                    <div class="small opacity-75">Recebimentos em caixa (hospedagens, consumo, vendas avulsas e ajustes) • <?= count($idCaixas) ?> caixa(s)</div>
+                </div>
+                <div class="col-12 col-md-5 border-top border-md-0 pt-2 pt-md-0" style="border-color: rgba(255,255,255,0.2) !important;">
+                    <div class="d-flex justify-content-md-end gap-4">
+                        <div>
+                            <div class="small opacity-75">Hospedagens (<?= number_format($pctQuarto, 1, ',', '.') ?>%)</div>
+                            <div class="fs-5 fw-bold">R$ <?= number_format($medias["somaValorQuarto"], 2, ',', '.') ?></div>
                         </div>
-                        <div class="col-sm-6">
-                            <label for="data_fim" class="form-label fw-bold">Fim</label>
-                            <input type="text" id="data_fim" name="data_fim" class="form-control"
-                                value="<?php echo ($selectedPeriod == 'custom' && isset($_POST['data_fim']) ? htmlspecialchars($_POST['data_fim']) : ''); ?>"
-                                placeholder="dd/mm/aaaa">
+                        <div>
+                            <div class="small opacity-75">Consumo Total (<?= number_format($pctConsumo, 1, ',', '.') ?>%)</div>
+                            <div class="fs-5 fw-bold">R$ <?= number_format($medias["somaValorConsumo"], 2, ',', '.') ?></div>
                         </div>
                     </div>
-
-                    <div class="col-md-2 d-grid">
-                        <button type="submit" class="btn btn-primary">Aplicar</button>
-                    </div>
-                </form>
+                </div>
             </div>
         </div>
 
-        <div id="dre-ajax-area" class="row" style="transition: opacity 0.2s ease;">
+        <!-- 4 KPIs -->
+        <div class="row g-2 g-md-3 mb-3">
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card" style="border-left-color: var(--primary);">
+                    <div class="kpi-label">Hospedagens</div>
+                    <div class="kpi-value text-primary"><?= number_format($numLocacoes, 0, ',', '.') ?></div>
+                    <div class="small text-muted">Média <?= number_format($mediaLocacoes, 1, ',', '.') ?> / dia</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card" style="border-left-color: var(--emerald);">
+                    <div class="kpi-label">Ticket Médio</div>
+                    <div class="kpi-value text-success">R$ <?= number_format($medias["ticketMedioLocacoes"], 2, ',', '.') ?></div>
+                    <div class="small text-muted">Quarto: R$ <?= number_format($medias["mediaValorQuarto"], 2, ',', '.') ?></div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card" style="border-left-color: var(--cyan);">
+                    <div class="kpi-label">Média Diária</div>
+                    <div class="kpi-value" style="color: var(--cyan);">R$ <?= number_format($mediaFaturamento, 2, ',', '.') ?></div>
+                    <div class="small text-muted">Base de <?= $numDias ?> dia(s)</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card" style="border-left-color: var(--amber);">
+                    <div class="kpi-label">Ajustes (Desc / Acrésc)</div>
+                    <?php $saldoAjuste = $valorAcresDesc["acrescimos"] - $valorAcresDesc["descontos"]; ?>
+                    <div class="kpi-value <?= $saldoAjuste < 0 ? 'text-danger' : 'text-success' ?>">
+                        <?= $saldoAjuste >= 0 ? '+' : '-' ?> R$ <?= number_format(abs($saldoAjuste), 2, ',', '.') ?>
+                    </div>
+                    <div class="small text-muted">-<?= number_format($valorAcresDesc["descontos"], 2, ',', '.') ?> / +<?= number_format($valorAcresDesc["acrescimos"], 2, ',', '.') ?></div>
+                </div>
+            </div>
+        </div>
 
-            <div class="col-lg-12">
-                <div class="card text-bg-primary mb-3 shadow">
-                    <div class="card-body">
-                        <h5 class="card-title">Faturamento Total no Período</h5>
-                        <p class="card-text fs-3 fw-bold">
-                            <?php echo "R$ " . number_format($faturamentoMes, 2, ',', '.'); ?>
-                        </p>
-                        <p class="card-text">
-                            <small>Faturamento total (Caixa Fechado + Acresc/Desc)</small>
-                        </p>
+        <!-- 2 Cards Detalhados -->
+        <div class="row g-3">
+            <!-- Composição de Vendas -->
+            <div class="col-12 col-lg-6">
+                <div class="dre-card">
+                    <div class="dre-card-header">
+                        <span><i class="bi bi-layers-fill text-primary me-2"></i>Composição da Receita</span>
+                        <span class="badge rounded-pill bg-primary-subtle text-primary"><?= $numDias ?> dias</span>
+                    </div>
+                    <div>
+                        <div class="dre-row">
+                            <div class="w-100">
+                                <div class="d-flex justify-content-between">
+                                    <span><strong>Valor Hospedagem</strong> <small class="text-muted">(<?= number_format($pctQuarto, 1, ',', '.') ?>%)</small></span>
+                                    <span class="fw-bold">R$ <?= number_format($medias["somaValorQuarto"], 2, ',', '.') ?></span>
+                                </div>
+                                <div class="mini-bar"><div style="width: <?= min(100, $pctQuarto) ?>%; background: var(--primary);"></div></div>
+                            </div>
+                        </div>
+                        <div class="dre-row">
+                            <div class="w-100">
+                                <div class="d-flex justify-content-between">
+                                    <span><strong>Consumo Total</strong> <small class="text-muted">(<?= number_format($pctConsumo, 1, ',', '.') ?>%)</small></span>
+                                    <span class="fw-bold">R$ <?= number_format($medias["somaValorConsumo"], 2, ',', '.') ?></span>
+                                </div>
+                                <div class="mini-bar"><div style="width: <?= min(100, $pctConsumo) ?>%; background: var(--purple);"></div></div>
+                            </div>
+                        </div>
+                        <div class="dre-row sub">
+                            <span>• Consumo nas Suítes</span>
+                            <span class="fw-semibold">R$ <?= number_format($medias["somaConsumoSuites"], 2, ',', '.') ?></span>
+                        </div>
+                        <div class="dre-row sub">
+                            <span>• Vendas Avulsas</span>
+                            <span class="fw-semibold">R$ <?= number_format($medias["somaAvulsas"], 2, ',', '.') ?></span>
+                        </div>
+                        <div class="dre-row text-danger">
+                            <strong>Descontos (-)</strong>
+                            <span class="fw-bold">- R$ <?= number_format($valorAcresDesc["descontos"], 2, ',', '.') ?></span>
+                        </div>
+                        <div class="dre-row text-success">
+                            <strong>Acréscimos (+)</strong>
+                            <span class="fw-bold">+ R$ <?= number_format($valorAcresDesc["acrescimos"], 2, ',', '.') ?></span>
+                        </div>
+                        <div class="dre-row highlight">
+                            <span>Média Consumo / Hospedagem</span>
+                            <span>R$ <?= number_format($medias["mediaValorConsumo"], 2, ',', '.') ?></span>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div class="col-lg-6">
-
-                <div class="card shadow mb-4">
-                    <div class="card-header bg-light fw-bold">Vendas no Período (<?php echo $numDias; ?> dias)</div>
-                    <ul class="list-group list-group-flush">
-                        <li class="list-group-item">
-                            <strong>Quant. de Hospedagens:</strong>
-                            <span><?php echo number_format($numLocacoes, 0, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Valor Hospedagem:</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaValorQuarto"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Consumo nas Suítes:</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaConsumoSuites"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Vendas Avulsas:</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaAvulsas"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Consumo Total (Suítes + Avulsas):</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaValorConsumo"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item text-danger">
-                            <strong>Descontos (-):</strong>
-                            <span class="fw-bold"><?php echo "R$ " . number_format($valorAcresDesc["descontos"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item text-success">
-                            <strong>Acréscimos (+):</strong>
-                            <span class="fw-bold"><?php echo "R$ " . number_format($valorAcresDesc["acrescimos"], 2, ',', '.'); ?></span>
-                        </li>
-                    </ul>
+            <!-- Formas de Pagamento -->
+            <div class="col-12 col-lg-6">
+                <div class="dre-card">
+                    <div class="dre-card-header">
+                        <span><i class="bi bi-credit-card-2-front-fill text-success me-2"></i>Recebimentos por Forma de Pagamento</span>
+                        <span class="badge rounded-pill bg-success-subtle text-success">100%</span>
+                    </div>
+                    <div>
+                        <div class="dre-row">
+                            <div class="w-100">
+                                <div class="d-flex justify-content-between">
+                                    <span><strong>PIX</strong> <small class="text-muted">(<?= number_format($pctPix, 1, ',', '.') ?>%)</small></span>
+                                    <span class="fw-bold text-success">R$ <?= number_format($medias["somaPix"], 2, ',', '.') ?></span>
+                                </div>
+                                <div class="mini-bar"><div style="width: <?= min(100, $pctPix) ?>%; background: #10b981;"></div></div>
+                            </div>
+                        </div>
+                        <div class="dre-row">
+                            <div class="w-100">
+                                <div class="d-flex justify-content-between">
+                                    <span><strong>Cartão (Total)</strong> <small class="text-muted">(<?= number_format($pctCartao, 1, ',', '.') ?>%)</small></span>
+                                    <span class="fw-bold text-primary">R$ <?= number_format($medias["somaCartao"], 2, ',', '.') ?></span>
+                                </div>
+                                <div class="mini-bar"><div style="width: <?= min(100, $pctCartao) ?>%; background: #2563eb;"></div></div>
+                            </div>
+                        </div>
+                        <div class="dre-row sub">
+                            <span>• Crédito</span>
+                            <span class="fw-semibold">R$ <?= number_format($medias["somaCartaoCredito"], 2, ',', '.') ?></span>
+                        </div>
+                        <div class="dre-row sub">
+                            <span>• Débito</span>
+                            <span class="fw-semibold">R$ <?= number_format($medias["somaCartaoDebito"], 2, ',', '.') ?></span>
+                        </div>
+                        <div class="dre-row">
+                            <div class="w-100">
+                                <div class="d-flex justify-content-between">
+                                    <span><strong>Dinheiro</strong> <small class="text-muted">(<?= number_format($pctDin, 1, ',', '.') ?>%)</small></span>
+                                    <span class="fw-bold text-dark">R$ <?= number_format($medias["somaDinheiro"], 2, ',', '.') ?></span>
+                                </div>
+                                <div class="mini-bar"><div style="width: <?= min(100, $pctDin) ?>%; background: #f59e0b;"></div></div>
+                            </div>
+                        </div>
+                        <div class="dre-row highlight">
+                            <span>Total Recebido</span>
+                            <span class="text-success">R$ <?= number_format($medias["somaDinheiro"] + $medias["somaPix"] + $medias["somaCartao"], 2, ',', '.') ?></span>
+                        </div>
+                    </div>
                 </div>
             </div>
-
-            <div class="col-lg-6">
-
-                <div class="card shadow mb-4">
-                    <div class="card-header bg-light fw-bold">Médias por Registro / Diária</div>
-                    <ul class="list-group list-group-flush">
-                        <li class="list-group-item">
-                            <strong>Ticket Médio:</strong>
-                            <span><?php echo "R$ " . number_format($medias["ticketMedioLocacoes"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Média Hospedagem:</strong>
-                            <span><?php echo "R$ " . number_format($medias["mediaValorQuarto"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Média Diária (valor):</strong>
-                            <span><?php echo "R$ " . number_format($mediaFaturamento, 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Média Diária (qnt):</strong>
-                            <span><?php echo number_format($mediaLocacoes, 0, ',', '.'); ?></span>
-                        </li>
-                    </ul>
-                </div>
-
-                <div class="card shadow mb-4">
-                    <div class="card-header bg-light fw-bold">Recebimentos por Forma de Pagamento</div>
-                    <ul class="list-group list-group-flush">
-                        <li class="list-group-item">
-                            <strong>Dinheiro:</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaDinheiro"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item">
-                            <strong>Pix:</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaPix"], 2, ',', '.'); ?></span>
-                        </li>
-                        <li class="list-group-item list-group-item-secondary">
-                            <strong class="text-dark">Cartão (Total):</strong>
-                            <span
-                                class="fw-bold text-dark"><?php echo "R$ " . number_format($medias["somaCartao"], 2, ',', '.'); ?></span>
-                        </li>
-
-                        <li class="list-group-item py-1">
-                            <strong class="ms-4">Crédito:</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaCartaoCredito"], 2, ',', '.'); ?></span>
-                        </li>
-
-                        <li class="list-group-item py-1">
-                            <strong class="ms-4">Débito:</strong>
-                            <span><?php echo "R$ " . number_format($medias["somaCartaoDebito"], 2, ',', '.'); ?></span>
-                        </li>
-
-
-                    </ul>
-                </div>
-
-            </div>
-
         </div>
-    </div> <?php include 'menu.php'; ?>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
-        integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
-        crossorigin="anonymous"></script>
-    <script>
-        $(document).ready(function () {
-            function carregarDreAjax() {
-                const area = document.getElementById('dre-ajax-area');
-                const btn = document.querySelector('#formDre button[type="submit"]');
-                const form = document.getElementById('formDre');
-                const formData = new FormData(form);
+    </div>
+</div>
 
-                area.style.opacity = '0.45';
-                if (btn) {
-                    btn.disabled = true;
-                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Carregando...';
+<?php include 'menu.php'; ?>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+(function () {
+    const form = document.getElementById('formDre');
+    const inpPeriod = document.getElementById('inpPeriod');
+    const area = document.getElementById('dre-ajax-area');
+    const btn = document.getElementById('btnAplicarDre');
+
+    function carregarDreAjax() {
+        area.style.opacity = '0.45';
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Carregando...';
+
+        fetch('Dre.php', { method: 'POST', body: new FormData(form) })
+            .then(r => r.text())
+            .then(html => {
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const novo = doc.getElementById('dre-ajax-area');
+                if (novo) {
+                    area.innerHTML = novo.innerHTML;
+                    document.getElementById('lblPeriodoTopo').textContent = novo.dataset.periodoFmt || '';
+                    if (novo.dataset.iniIso) document.getElementById('data_inicio').value = novo.dataset.iniIso;
+                    if (novo.dataset.fimIso) document.getElementById('data_fim').value = novo.dataset.fimIso;
                 }
-
-                fetch('Dre.php', { method: 'POST', body: formData })
-                    .then(r => r.text())
-                    .then(html => {
-                        const doc = new DOMParser().parseFromString(html, 'text/html');
-                        const novo = doc.getElementById('dre-ajax-area');
-                        if (novo) {
-                            area.innerHTML = novo.innerHTML;
-                        }
-                    })
-                    .catch(() => alert('Erro ao atualizar o DRE.'))
-                    .finally(() => {
-                        area.style.opacity = '1';
-                        if (btn) {
-                            btn.disabled = false;
-                            btn.innerHTML = 'Aplicar';
-                        }
-                    });
-            }
-
-            // Exibir/Esconder campos de data customizada e carregar via AJAX automaticamente
-            $("#period").change(function () {
-                if ($(this).val() === 'custom') {
-                    $("#custom_period").slideDown();
-                } else {
-                    $("#custom_period").slideUp();
-                    carregarDreAjax();
-                }
+            })
+            .catch(() => alert('Erro ao atualizar o DRE.'))
+            .finally(() => {
+                area.style.opacity = '1';
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-search me-1"></i> Aplicar';
             });
+    }
 
-            // Datepicker para os campos de data
-            $("#data_inicio, #data_fim").datepicker({
-                dateFormat: 'dd/mm/yy',
-                dayNames: ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'],
-                dayNamesMin: ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'],
-                monthNames: ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'],
-                monthNamesShort: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
-                nextText: 'Próximo',
-                prevText: 'Anterior'
-            });
-
-            // Interceptar submit para carregar via AJAX sem recarregar a página
-            $('#formDre').submit(function (e) {
-                e.preventDefault();
-                if ($("#period").val() === 'custom') {
-                    var dataInicio = $("#data_inicio").val();
-                    var dataFim = $("#data_fim").val();
-
-                    function parseDate(str) {
-                        var parts = str.split('/');
-                        if (parts.length === 3) {
-                            return new Date(parts[2], parts[1] - 1, parts[0]);
-                        }
-                        return null;
-                    }
-
-                    var inicio = parseDate(dataInicio);
-                    var fim = parseDate(dataFim);
-
-                    if (!inicio || !fim) {
-                        alert("Por favor, preencha as datas de Início e Fim no formato dd/mm/aaaa.");
-                        return;
-                    }
-                    if (inicio > fim) {
-                        alert("A data de Início deve ser anterior ou igual à data de Fim.");
-                        return;
-                    }
-                }
-                carregarDreAjax();
-            });
+    document.querySelectorAll('#dreChips .period-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            document.querySelectorAll('#dreChips .period-chip').forEach(c => c.classList.remove('active'));
+            chip.classList.add('active');
+            inpPeriod.value = chip.dataset.period;
+            carregarDreAjax();
         });
-    </script>
-</body>
+    });
 
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const ini = document.getElementById('data_inicio').value;
+        const fim = document.getElementById('data_fim').value;
+        if (!ini || !fim) return alert('Selecione as datas de início e fim.');
+        if (ini > fim) return alert('A data de início deve ser anterior ou igual à data de fim.');
+        document.querySelectorAll('#dreChips .period-chip').forEach(c => c.classList.remove('active'));
+        inpPeriod.value = 'custom';
+        carregarDreAjax();
+    });
+})();
+</script>
+</body>
 </html>
