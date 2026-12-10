@@ -14,33 +14,41 @@ function formatarDataDre($data, $horaInicial = true) {
 }
 
 $selectedPeriod = $_POST["period"] ?? $_GET["period"] ?? 'this_month';
+$selectedMonth = $_POST["mes"] ?? $_GET["mes"] ?? date('Y-m');
 $customIniRaw = $_POST["data_inicio"] ?? $_GET["data_inicio"] ?? '';
 $customFimRaw = $_POST["data_fim"] ?? $_GET["data_fim"] ?? '';
 
 switch ($selectedPeriod) {
-    case "today":
-        $dataInicio = date('Y-m-d') . ' 00:00:00';
-        $dataFim = date('Y-m-d') . ' 23:59:59';
-        break;
-    case "7":
-        $dataInicio = date('Y-m-d', strtotime('-7 days')) . ' 00:00:00';
-        $dataFim = date('Y-m-d') . ' 23:59:59';
-        break;
-    case "15":
-        $dataInicio = date('Y-m-d', strtotime('-15 days')) . ' 00:00:00';
-        $dataFim = date('Y-m-d') . ' 23:59:59';
-        break;
-    case "30":
-        $dataInicio = date('Y-m-d', strtotime('-30 days')) . ' 00:00:00';
-        $dataFim = date('Y-m-d') . ' 23:59:59';
+    case "month":
+        if (preg_match('/^\d{4}-\d{2}$/', $selectedMonth)) {
+            $dataInicio = $selectedMonth . '-01 00:00:00';
+            $dataFim = ($selectedMonth === date('Y-m'))
+                ? date('Y-m-d') . ' 23:59:59'
+                : date('Y-m-t', strtotime($selectedMonth . '-01')) . ' 23:59:59';
+        } else {
+            $dataInicio = date('Y-m-01') . ' 00:00:00';
+            $dataFim = date('Y-m-d') . ' 23:59:59';
+        }
         break;
     case "last_month":
         $dataInicio = date('Y-m-01', strtotime('-1 month')) . ' 00:00:00';
         $dataFim = date('Y-m-t', strtotime('-1 month')) . ' 23:59:59';
         break;
+    case "last_quarter":
+        $dataInicio = date('Y-m-01', strtotime('-2 months')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "last_semester":
+        $dataInicio = date('Y-m-01', strtotime('-5 months')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
     case "this_year":
         $dataInicio = date('Y-01-01') . ' 00:00:00';
         $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "last_year":
+        $dataInicio = date('Y-01-01', strtotime('-1 year')) . ' 00:00:00';
+        $dataFim = date('Y-12-31', strtotime('-1 year')) . ' 23:59:59';
         break;
     case "custom":
         if (!empty($customIniRaw) && !empty($customFimRaw)) {
@@ -57,6 +65,20 @@ switch ($selectedPeriod) {
         $dataInicio = date('Y-m-01') . ' 00:00:00';
         $dataFim = date('Y-m-d') . ' 23:59:59';
         break;
+}
+
+// Opções de meses (últimos 24 meses) para o seletor rápido de mês fechado
+$nomesMesesPt = [
+    1 => 'Janeiro', 2 => 'Fevereiro', 3 => 'Março', 4 => 'Abril',
+    5 => 'Maio', 6 => 'Junho', 7 => 'Julho', 8 => 'Agosto',
+    9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro'
+];
+$opcoesMeses = [];
+for ($i = 0; $i < 24; $i++) {
+    $tsMes = strtotime("first day of -$i month");
+    $valMes = date('Y-m', $tsMes);
+    $lblMes = $nomesMesesPt[(int)date('n', $tsMes)] . ' / ' . date('Y', $tsMes);
+    $opcoesMeses[$valMes] = $lblMes;
 }
 
 include 'verificar_acesso.php';
@@ -422,28 +444,48 @@ $conexao->close();
         </div>
     </div>
 
-    <!-- Filtros (100% AJAX) -->
+    <!-- Filtros Gerenciais (100% AJAX) -->
     <div class="glass-panel mb-3 no-print">
         <form id="formDre" method="post" action="Dre.php">
             <input type="hidden" name="period" id="inpPeriod" value="<?= htmlspecialchars($selectedPeriod) ?>">
-            <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
                 <div class="d-flex flex-wrap gap-2" id="dreChips">
-                    <button type="button" class="period-chip <?= $selectedPeriod === 'today' ? 'active' : '' ?>" data-period="today">Hoje</button>
-                    <button type="button" class="period-chip <?= $selectedPeriod === '7' ? 'active' : '' ?>" data-period="7">7 dias</button>
-                    <button type="button" class="period-chip <?= $selectedPeriod === '15' ? 'active' : '' ?>" data-period="15">15 dias</button>
-                    <button type="button" class="period-chip <?= $selectedPeriod === '30' ? 'active' : '' ?>" data-period="30">30 dias</button>
                     <button type="button" class="period-chip <?= $selectedPeriod === 'this_month' ? 'active' : '' ?>" data-period="this_month">Este Mês</button>
                     <button type="button" class="period-chip <?= $selectedPeriod === 'last_month' ? 'active' : '' ?>" data-period="last_month">Mês Passado</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === 'last_quarter' ? 'active' : '' ?>" data-period="last_quarter">Último Trimestre</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === 'last_semester' ? 'active' : '' ?>" data-period="last_semester">Último Semestre</button>
                     <button type="button" class="period-chip <?= $selectedPeriod === 'this_year' ? 'active' : '' ?>" data-period="this_year">Este Ano</button>
+                    <button type="button" class="period-chip <?= $selectedPeriod === 'last_year' ? 'active' : '' ?>" data-period="last_year">Ano Passado</button>
+                </div>
+            </div>
+
+            <div class="row g-2 align-items-end">
+                <div class="col-12 col-md-5">
+                    <label for="selMesDre" class="form-label small fw-bold text-muted mb-1">
+                        <i class="bi bi-calendar-month me-1"></i> Escolher Mês Específico
+                    </label>
+                    <select id="selMesDre" name="mes" class="form-select form-select-sm fw-semibold">
+                        <option value="">Selecione um mês fechado...</option>
+                        <?php foreach ($opcoesMeses as $valM => $lblM): ?>
+                            <option value="<?= htmlspecialchars($valM) ?>" <?= ($selectedPeriod === 'month' && $selectedMonth === $valM) ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($lblM) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
 
-                <div class="d-flex flex-wrap align-items-center gap-2">
-                    <input type="date" id="data_inicio" name="data_inicio" class="form-control form-control-sm" style="width: 142px;" value="<?= htmlspecialchars($dataInicioIso) ?>">
-                    <span class="small text-muted fw-semibold">até</span>
-                    <input type="date" id="data_fim" name="data_fim" class="form-control form-control-sm" style="width: 142px;" value="<?= htmlspecialchars($dataFimIso) ?>">
-                    <button type="submit" id="btnAplicarDre" class="btn btn-primary btn-sm fw-semibold px-3">
-                        <i class="bi bi-search me-1"></i> Aplicar
-                    </button>
+                <div class="col-12 col-md-7">
+                    <label class="form-label small fw-bold text-muted mb-1">
+                        <i class="bi bi-calendar-range me-1"></i> Período Personalizado
+                    </label>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <input type="date" id="data_inicio" name="data_inicio" class="form-control form-control-sm" style="width: 145px;" value="<?= htmlspecialchars($dataInicioIso) ?>">
+                        <span class="small text-muted fw-semibold">até</span>
+                        <input type="date" id="data_fim" name="data_fim" class="form-control form-control-sm" style="width: 145px;" value="<?= htmlspecialchars($dataFimIso) ?>">
+                        <button type="submit" id="btnAplicarDre" class="btn btn-primary btn-sm fw-semibold px-3">
+                            <i class="bi bi-search me-1"></i> Aplicar
+                        </button>
+                    </div>
                 </div>
             </div>
         </form>
@@ -650,14 +692,26 @@ $conexao->close();
             });
     }
 
+    const selMes = document.getElementById('selMesDre');
+
     document.querySelectorAll('#dreChips .period-chip').forEach(chip => {
         chip.addEventListener('click', () => {
             document.querySelectorAll('#dreChips .period-chip').forEach(c => c.classList.remove('active'));
             chip.classList.add('active');
+            if (selMes) selMes.value = '';
             inpPeriod.value = chip.dataset.period;
             carregarDreAjax();
         });
     });
+
+    if (selMes) {
+        selMes.addEventListener('change', () => {
+            if (!selMes.value) return;
+            document.querySelectorAll('#dreChips .period-chip').forEach(c => c.classList.remove('active'));
+            inpPeriod.value = 'month';
+            carregarDreAjax();
+        });
+    }
 
     form.addEventListener('submit', function (e) {
         e.preventDefault();
@@ -666,6 +720,7 @@ $conexao->close();
         if (!ini || !fim) return alert('Selecione as datas de início e fim.');
         if (ini > fim) return alert('A data de início deve ser anterior ou igual à data de fim.');
         document.querySelectorAll('#dreChips .period-chip').forEach(c => c.classList.remove('active'));
+        if (selMes) selMes.value = '';
         inpPeriod.value = 'custom';
         carregarDreAjax();
     });
