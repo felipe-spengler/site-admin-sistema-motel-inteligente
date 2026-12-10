@@ -56,9 +56,6 @@ function nomeMesCurto(int $mes): string {
 }
 
 function calcularValorMes(float $valorBase, int $ano): float {
-    if ($ano >= 2027) {
-        return round($valorBase * 1.14, 2);
-    }
     return round($valorBase, 2);
 }
 
@@ -213,7 +210,7 @@ try {
             'vencimento_pt' => $venc_fut->format('d/m/Y'),
             'valor' => $val_fut,
             'acumulado' => $acumulado_adiantamento,
-            'reajustado' => ($ano_fut >= 2027)
+            'reajustado' => false
         ];
 
         $futuro_iter->modify('+1 month');
@@ -243,9 +240,6 @@ try {
         . "&valor=" . number_format($valor_total_a_pagar, 2, '.', '')
         . "&referente=" . urlencode($referente_final_aberto_iso)
         . "&meses=" . $meses_em_aberto;
-
-    $valor_mensalidade_reajustada = round($valor_base_mensalidade * 1.14, 2);
-    $ano_atual = (int)$hoje->format('Y');
 
     $conn->close();
 
@@ -335,24 +329,6 @@ function registrarAcessoLog(string $motel_name, string $system_param) {
         </div>
 
         <div class="card-body p-4">
-
-            <?php if ($ano_atual < 2027): ?>
-                <!-- Comunicado de Reajuste 2027 -->
-                <div class="alert alert-primary d-flex align-items-start gap-3 shadow-sm mb-4" role="alert" style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-left: 5px solid #2563eb; border-radius: 10px;">
-                    <div style="font-size: 1.7rem; line-height: 1;">📢</div>
-                    <div>
-                        <h6 class="fw-bold mb-1" style="color: #1e40af;">Aviso de Reajuste de Mensalidade</h6>
-                        <p class="mb-2 text-dark" style="font-size: 0.9rem;">
-                            A partir do vencimento de <strong>Janeiro de 2027</strong> a mensalidade passa para o novo valor:
-                        </p>
-                        <div class="p-2 rounded bg-white border d-inline-block">
-                            <span class="text-muted small">Valor atual:</span> <strong class="small">R$ <?= number_format($valor_base_mensalidade, 2, ',', '.') ?></strong>
-                            <span class="mx-2 text-primary font-monospace">➔</span>
-                            <span class="text-muted small">Novo valor (Jan/2027):</span> <strong class="text-success small">R$ <?= number_format($valor_mensalidade_reajustada, 2, ',', '.') ?></strong>
-                        </div>
-                    </div>
-                </div>
-            <?php endif; ?>
 
             <?php if ($meses_em_aberto === 0): ?>
                 <!-- ===================== ESTADO: MENSALIDADE EM DIA ===================== -->
