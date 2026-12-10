@@ -302,19 +302,8 @@ $conexao->close();
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3">
                         <li>
-                            <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="#" onclick="enviarAudio(event)">
-                                <i class="bi bi-volume-up-fill text-primary"></i> Reproduzir Áudio na Recepção
-                            </a>
-                        </li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
                             <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="AtualCaixa.php">
-                                <i class="bi bi-receipt text-success"></i> Detalhes do Caixa Atual
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="quartos.php">
-                                <i class="bi bi-grid-3x3-gap-fill text-info"></i> Abrir Painel de Quartos
+                                <i class="bi bi-receipt text-success"></i> Ver Detalhes do Caixa
                             </a>
                         </li>
                     </ul>
@@ -440,49 +429,6 @@ $conexao->close();
                     <div class="status-icon" style="background:rgba(255,255,255,0.12);color:#fff;"><i class="bi bi-grid-3x3-gap-fill"></i></div>
                     <div class="status-num text-white"><i class="bi bi-arrow-right-short"></i></div>
                     <div class="status-lbl">Abrir Painel</div>
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <!-- Atalhos Rápidos de Gestão -->
-    <div class="section-card">
-        <div class="fw-bold mb-3 small text-uppercase text-muted" style="letter-spacing:0.6px;">Acesso Rápido</div>
-        <div class="row g-2 g-md-3">
-            <div class="col-6 col-lg-3">
-                <a href="Consultas.php" class="quick-link">
-                    <span class="quick-icon" style="background:#dbeafe;color:#1d4ed8;"><i class="bi bi-search"></i></span>
-                    <span>
-                        <div class="fw-bold small">Produtos &amp; Locações</div>
-                        <div class="text-muted" style="font-size:0.74rem;">Filtros e histórico</div>
-                    </span>
-                </a>
-            </div>
-            <div class="col-6 col-lg-3">
-                <a href="FluxoCaixa.php" class="quick-link">
-                    <span class="quick-icon" style="background:#dcfce7;color:#15803d;"><i class="bi bi-wallet2"></i></span>
-                    <span>
-                        <div class="fw-bold small">Fluxo de Caixa</div>
-                        <div class="text-muted" style="font-size:0.74rem;">Entradas e despesas</div>
-                    </span>
-                </a>
-            </div>
-            <div class="col-6 col-lg-3">
-                <a href="performance.php" class="quick-link">
-                    <span class="quick-icon" style="background:#ede9fe;color:#6d28d9;"><i class="bi bi-lightning-charge-fill"></i></span>
-                    <span>
-                        <div class="fw-bold small">Lucratividade &amp; IA</div>
-                        <div class="text-muted" style="font-size:0.74rem;">RevPAR e previsão</div>
-                    </span>
-                </a>
-            </div>
-            <div class="col-6 col-lg-3">
-                <a href="Dre.php" class="quick-link">
-                    <span class="quick-icon" style="background:#fef3c7;color:#b45309;"><i class="bi bi-file-earmark-bar-graph"></i></span>
-                    <span>
-                        <div class="fw-bold small">DRE Gerencial</div>
-                        <div class="text-muted" style="font-size:0.74rem;">Fechamento mensal</div>
-                    </span>
                 </a>
             </div>
         </div>

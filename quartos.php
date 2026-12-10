@@ -185,28 +185,28 @@ $filtroInicial = $_GET['filtro'] ?? 'todos';
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 10px 12px 6px 12px;
+            padding: 8px 10px 6px 10px;
             background: rgba(0, 0, 0, 0.12);
         }
         .suite-card.limpeza .suite-head { background: rgba(0, 0, 0, 0.08); }
         .suite-num {
-            font-size: 1.45rem;
+            font-size: 1.32rem;
             font-weight: 800;
             line-height: 1;
         }
         .suite-tipo {
-            font-size: 0.7rem;
+            font-size: 0.68rem;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.4px;
+            letter-spacing: 0.3px;
             opacity: 0.9;
-            max-width: 105px;
+            max-width: 96px;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
         .suite-body {
-            padding: 12px 12px 10px 12px;
+            padding: 9px 10px 6px 10px;
             text-align: center;
             flex: 1;
             display: flex;
@@ -215,26 +215,29 @@ $filtroInicial = $_GET['filtro'] ?? 'todos';
             align-items: center;
         }
         .suite-status-lbl {
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             font-weight: 800;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.4px;
             text-transform: uppercase;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
         }
         .suite-tempo {
-            font-size: 0.76rem;
+            font-size: 0.72rem;
             font-weight: 600;
-            opacity: 0.88;
-            margin-top: 3px;
+            opacity: 0.9;
+            margin-top: 2px;
         }
         .suite-foot {
-            padding: 8px 10px 10px 10px;
+            padding: 6px 8px 8px 8px;
         }
         .btn-suite-acao {
             width: 100%;
             border: none;
-            border-radius: 10px;
-            padding: 7px 10px;
-            font-size: 0.8rem;
+            border-radius: 9px;
+            padding: 5px 8px;
+            font-size: 0.76rem;
             font-weight: 700;
             background: rgba(15, 23, 42, 0.28);
             color: #fff;
@@ -242,7 +245,7 @@ $filtroInicial = $_GET['filtro'] ?? 'todos';
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 6px;
+            gap: 5px;
         }
         .btn-suite-acao:hover { background: rgba(15, 23, 42, 0.46); }
         .suite-card.limpeza .btn-suite-acao {
@@ -473,10 +476,11 @@ function renderizarQuartos() {
                         <span class="suite-tipo" title="${escHtml(q.tipo)}">${escHtml(q.tipo)}</span>
                     </div>
                     <div class="suite-body">
-                        <i class="bi ${iconeStatus(q.grupo)} fs-3 mb-1"></i>
-                        <div class="suite-status-lbl">${labelStatus(q.grupo)}</div>
-                        <div class="suite-tempo">${tempo || escHtml(q.hora)}</div>
-                        <div style="font-size:0.68rem;opacity:0.75;">${escHtml(q.hora)}</div>
+                        <div class="suite-status-lbl">
+                            <i class="bi ${iconeStatus(q.grupo)}" style="font-size:0.82rem;"></i>
+                            <span>${labelStatus(q.grupo)}</span>
+                        </div>
+                        <div class="suite-tempo">${tempo ? `${tempo} • ${escHtml(q.hora)}` : escHtml(q.hora)}</div>
                     </div>
                     <div class="suite-foot">
                         <button type="button" class="btn-suite-acao" onclick="event.stopPropagation(); abrirMenuAcoes(${q.num});">
