@@ -317,34 +317,25 @@ $conexao->close();
                 <i class="bi bi-cash-coin fs-5 text-info"></i>
                 <span class="fw-bold fs-6">Caixa Atual</span>
                 <span id="badgeCaixaStatus" class="badge rounded-pill <?= $resumo['caixa_aberto'] ? 'bg-success' : 'bg-warning text-dark' ?>">
-                    <?= $resumo['caixa_aberto'] ? ('ABERTO #' . $resumo['caixa_id']) : 'FECHADO' ?>
+                    <?= $resumo['caixa_aberto'] ? 'ABERTO' : 'FECHADO' ?>
                 </span>
             </div>
-            <a href="AtualCaixa.php" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">
-                <i class="bi bi-eye me-1"></i> Ver Caixa Completo
-            </a>
         </div>
 
         <div class="row g-2 g-md-3">
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4">
                 <div class="caixa-tile">
                     <div class="caixa-tile-label">Total Entradas</div>
                     <div class="caixa-tile-val text-success" id="valEntradas">R$ <?= number_format($resumo['total_entradas'], 2, ',', '.') ?></div>
                 </div>
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4">
                 <div class="caixa-tile">
                     <div class="caixa-tile-label">Hospedagens</div>
                     <div class="caixa-tile-val text-info" id="valLocacoes"><?= $resumo['locacoes'] ?></div>
                 </div>
             </div>
-            <div class="col-6 col-md-3">
-                <div class="caixa-tile">
-                    <div class="caixa-tile-label">Ticket Médio</div>
-                    <div class="caixa-tile-val text-white" id="valTicket">R$ <?= number_format($resumo['ticket_medio'], 2, ',', '.') ?></div>
-                </div>
-            </div>
-            <div class="col-6 col-md-3">
+            <div class="col-12 col-md-4">
                 <div class="caixa-tile">
                     <div class="caixa-tile-label">Abertura</div>
                     <div class="caixa-tile-val fs-6 text-white-50 pt-1" id="valAbertura"><?= htmlspecialchars($resumo['hora_abre']) ?></div>
@@ -474,12 +465,11 @@ async function atualizarDashboard(manual = false) {
         document.getElementById('lblAtualizado').textContent = d.atualizado_em;
         document.getElementById('valEntradas').textContent = fmtBRL(d.total_entradas);
         document.getElementById('valLocacoes').textContent = d.locacoes;
-        document.getElementById('valTicket').textContent = fmtBRL(d.ticket_medio);
         document.getElementById('valAbertura').textContent = d.hora_abre;
 
         const badge = document.getElementById('badgeCaixaStatus');
         badge.className = 'badge rounded-pill ' + (d.caixa_aberto ? 'bg-success' : 'bg-warning text-dark');
-        badge.textContent = d.caixa_aberto ? ('ABERTO #' + d.caixa_id) : 'FECHADO';
+        badge.textContent = d.caixa_aberto ? 'ABERTO' : 'FECHADO';
         document.getElementById('alertaSemCaixa').classList.toggle('d-none', d.caixa_aberto);
 
         document.getElementById('ocupados').textContent = d.status.ocupado;
