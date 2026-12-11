@@ -265,9 +265,17 @@ $numDias = calcularNumeroDias($dataInicio, $dataFim);
 $medias = calcularMedias($conexao, $idCaixas);
 $faturamentoAtual = $medias["faturamentoTotal"];
 $faturamentoMes = obterFaturamentoMes($conexao, $idCaixas);
-$divisorDias = $diferencaDias > 0 ? $diferencaDias : 1;
+$divisorDias = max(1, $numDias);
 $mediaLocacoes = $numLocacoes / $divisorDias;
-$mediaFaturamento = $faturamentoAtual / $divisorDias;
+$mediaFaturamento = $faturamentoMes / $divisorDias;
+
+// Previsão de fechamento (quando visualizando o mês corrente)
+$isMesAtual = ($selectedPeriod === 'this_month') || ($selectedPeriod === 'month' && $selectedMonth === date('Y-m'));
+$diaAtualMes = max(1, (int)date('j'));
+$diasNoMesAtual = max(1, (int)date('t'));
+$pctMesAtual = min(100, (int)round(($diaAtualMes / $diasNoMesAtual) * 100));
+$previsaoFaturamento = $isMesAtual ? (($faturamentoMes / $diaAtualMes) * $diasNoMesAtual) : 0.0;
+$previsaoLocacoes = $isMesAtual ? (($numLocacoes / $diaAtualMes) * $diasNoMesAtual) : 0.0;
 
 $dataInicioFmt = date('d/m/Y', strtotime($dataInicio));
 $dataFimFmt = date('d/m/Y', strtotime($dataFim));
@@ -516,6 +524,38 @@ $conexao->close();
                 </div>
             </div>
         </div>
+
+        <?php if ($isMesAtual): ?>
+        <!-- Projeção / Previsão de Fechamento do Mês (vinda do antigo Painel de Caixa) -->
+        <div class="glass-panel mb-3" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border-color: #1e293b; color: #fff;">
+            <div class="row align-items-center g-3">
+                <div class="col-12 col-md-4">
+                    <div class="text-uppercase fw-bold" style="font-size:0.68rem;letter-spacing:0.6px;color:#94a3b8;">
+                        <i class="bi bi-graph-up-arrow text-info me-1"></i>Previsão de Faturamento
+                    </div>
+                    <div class="fs-3 fw-bold text-white mt-1">R$ <?= number_format($previsaoFaturamento, 2, ',', '.') ?></div>
+                    <div class="small text-white-50">Projeção para <?= $diasNoMesAtual ?> dias no ritmo atual</div>
+                </div>
+                <div class="col-6 col-md-4">
+                    <div class="text-uppercase fw-bold" style="font-size:0.68rem;letter-spacing:0.6px;color:#94a3b8;">
+                        <i class="bi bi-door-closed text-info me-1"></i>Prev. Hospedagens
+                    </div>
+                    <div class="fs-3 fw-bold text-info mt-1"><?= number_format($previsaoLocacoes, 0, ',', '.') ?></div>
+                    <div class="small text-white-50">Estimativa até o fim do mês</div>
+                </div>
+                <div class="col-6 col-md-4">
+                    <div class="d-flex justify-content-between align-items-center small mb-1">
+                        <span class="text-white-50">Avanço do mês</span>
+                        <span class="fw-bold text-white">Dia <?= $diaAtualMes ?>/<?= $diasNoMesAtual ?> (<?= $pctMesAtual ?>%)</span>
+                    </div>
+                    <div style="height:8px;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
+                        <div style="height:100%;width:<?= $pctMesAtual ?>%;border-radius:999px;background:linear-gradient(90deg,#3b82f6,#10b981);"></div>
+                    </div>
+                    <div class="small text-white-50 mt-2">Média de consumo: <strong class="text-white">R$ <?= number_format($medias["mediaValorConsumo"], 2, ',', '.') ?></strong></div>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <!-- 4 KPIs -->
         <div class="row g-2 g-md-3 mb-3">

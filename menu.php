@@ -159,8 +159,8 @@ function miRelatorioAtivo($pagina_ativa) {
             <span>Home</span>
         </a>
 
-        <!-- 2. Caixa -->
-        <a href="Caixa.php" class="mi-nav-link <?= miPaginaAtiva(['Caixa.php', 'AtualCaixa.php'], $pagina_ativa); ?>">
+        <!-- 2. Caixa (Detalhes do Caixa Atual) -->
+        <a href="AtualCaixa.php" class="mi-nav-link <?= miPaginaAtiva('AtualCaixa.php', $pagina_ativa); ?>">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="5" width="20" height="14" rx="2"></rect>
                 <line x1="2" y1="10" x2="22" y2="10"></line>
