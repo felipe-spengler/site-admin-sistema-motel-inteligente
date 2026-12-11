@@ -67,19 +67,12 @@ switch ($selectedPeriod) {
         break;
 }
 
-// Opções de meses (últimos 24 meses) para o seletor rápido de mês fechado
 $nomesMesesPt = [
     1 => 'Janeiro', 2 => 'Fevereiro', 3 => 'Março', 4 => 'Abril',
     5 => 'Maio', 6 => 'Junho', 7 => 'Julho', 8 => 'Agosto',
     9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro'
 ];
 $opcoesMeses = [];
-for ($i = 0; $i < 24; $i++) {
-    $tsMes = strtotime("first day of -$i month");
-    $valMes = date('Y-m', $tsMes);
-    $lblMes = $nomesMesesPt[(int)date('n', $tsMes)] . ' / ' . date('Y', $tsMes);
-    $opcoesMeses[$valMes] = $lblMes;
-}
 
 include 'verificar_acesso.php';
 if (!isset($_COOKIE["usuario_filial"])) {
@@ -113,6 +106,24 @@ verificarCargoUsuario(['admin', 'gerente']);
 
 if ($conexao === null) {
     die("Erro na conexão com o banco de dados.");
+}
+
+// Carrega apenas os meses que realmente possuem caixas registrados no banco desta unidade
+$resMesesDisp = @$conexao->query("SELECT DISTINCT DATE_FORMAT(horaabre, '%Y-%m') AS ym FROM caixa WHERE horaabre IS NOT NULL ORDER BY ym DESC");
+if ($resMesesDisp) {
+    while ($rm = $resMesesDisp->fetch_assoc()) {
+        $ym = $rm['ym'] ?? '';
+        if (preg_match('/^(\d{4})-(\d{2})$/', $ym, $m)) {
+            $mesNum = (int)$m[2];
+            if (isset($nomesMesesPt[$mesNum])) {
+                $opcoesMeses[$ym] = $nomesMesesPt[$mesNum] . ' / ' . $m[1];
+            }
+        }
+    }
+    $resMesesDisp->free();
+}
+if (empty($opcoesMeses)) {
+    $opcoesMeses[date('Y-m')] = $nomesMesesPt[(int)date('n')] . ' / ' . date('Y');
 }
 
 function obterIdCaixa($conexao, $dataInicio, $dataFim) {
