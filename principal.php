@@ -296,18 +296,9 @@ $conexao->close();
                 <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" id="btnAtualizar" onclick="atualizarDashboard(true)">
                     <i class="bi bi-arrow-clockwise me-1"></i> Atualizar
                 </button>
-                <div class="dropdown">
-                    <button class="btn btn-sm btn-outline-light rounded-pill px-3 dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                        <i class="bi bi-lightning-charge-fill text-warning me-1"></i> Ações
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3">
-                        <li>
-                            <a class="dropdown-item py-2 d-flex align-items-center gap-2" href="AtualCaixa.php">
-                                <i class="bi bi-receipt text-success"></i> Ver Detalhes do Caixa
-                            </a>
-                        </li>
-                    </ul>
-                </div>
+                <a href="AtualCaixa.php" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">
+                    <i class="bi bi-receipt me-1"></i> Detalhes do Caixa
+                </a>
             </div>
         </div>
 

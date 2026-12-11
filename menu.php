@@ -38,11 +38,11 @@ function miRelatorioAtivo($pagina_ativa) {
         padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) 8px;
     }
     .mi-bottom-nav-inner {
-        max-width: 760px;
+        max-width: 620px;
         margin: 0 auto;
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 6px;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
         align-items: center;
     }
     .mi-nav-link {
@@ -150,7 +150,7 @@ function miRelatorioAtivo($pagina_ativa) {
 <nav class="mi-bottom-nav bottom-navbar" aria-label="Navegação principal">
     <div class="mi-bottom-nav-inner">
         <!-- 1. Home -->
-        <a href="principal.php" class="mi-nav-link <?= miPaginaAtiva('principal.php', $pagina_ativa); ?>">
+        <a href="principal.php" class="mi-nav-link <?= miPaginaAtiva(['principal.php', 'AtualCaixa.php'], $pagina_ativa); ?>">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 10.5L12 3l9 7.5"></path>
                 <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
@@ -159,17 +159,7 @@ function miRelatorioAtivo($pagina_ativa) {
             <span>Home</span>
         </a>
 
-        <!-- 2. Caixa (Detalhes do Caixa Atual) -->
-        <a href="AtualCaixa.php" class="mi-nav-link <?= miPaginaAtiva('AtualCaixa.php', $pagina_ativa); ?>">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="5" width="20" height="14" rx="2"></rect>
-                <line x1="2" y1="10" x2="22" y2="10"></line>
-                <circle cx="17" cy="15" r="1.2"></circle>
-            </svg>
-            <span>Caixa</span>
-        </a>
-
-        <!-- 3. Consultas (Produtos + Locações unificados em abas) -->
+        <!-- 2. Consultas (Produtos + Locações unificados em abas) -->
         <a href="Consultas.php" class="mi-nav-link <?= miPaginaAtiva(['Consultas.php', 'RelatorioProdutos.php', 'RelatorioLocacoes.php'], $pagina_ativa); ?>">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="11" cy="11" r="7"></circle>
