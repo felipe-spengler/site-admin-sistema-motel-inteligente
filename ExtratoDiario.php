@@ -1,48 +1,59 @@
 <?php
 date_default_timezone_set('America/Sao_Paulo');
 
-// Função para formatar a data no formato MySQL (Y-m-d H:i:s)
 function formatarData($data, $horaInicial = true) {
-    $partes = explode('/', $data);
-    $dia = $partes[0];
-    $mes = $partes[1];
-    $ano = $partes[2];
+    $data = trim((string)$data);
     $hora = $horaInicial ? '00:00:00' : '23:59:59';
-    return sprintf('%04d-%02d-%02d %s', $ano, $mes, $dia, $hora);
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $data, $m)) {
+        return sprintf('%04d-%02d-%02d %s', $m[1], $m[2], $m[3], $hora);
+    }
+    if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $data, $m)) {
+        return sprintf('%04d-%02d-%02d %s', $m[3], $m[2], $m[1], $hora);
+    }
+    return date('Y-m-d') . ' ' . $hora;
 }
 
 function obterIdCaixa($conexao, $dataInicio, $dataFim) {
-    $sql = "SELECT id FROM caixa WHERE horaabre >= '$dataInicio' AND horaabre <= '$dataFim' ORDER BY horaabre DESC";
-    $result = $conexao->query($sql);
-
+    $stmt = $conexao->prepare("SELECT id FROM caixa WHERE horaabre >= ? AND horaabre <= ? ORDER BY horaabre DESC");
+    if (!$stmt) return [];
+    $stmt->bind_param("ss", $dataInicio, $dataFim);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $idCaixas = [];
     if ($result) {
-        $idCaixas = array();
         while ($row = $result->fetch_assoc()) {
             $idCaixas[] = (int)$row['id'];
         }
-        return $idCaixas;
-    } else {
-        return [];
     }
+    $stmt->close();
+    return $idCaixas;
 }
 
 function calcularValorELocacoes($conexao, $idCaixas) {
     $resultados = array();
+    $diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
     foreach ($idCaixas as $idCaixa) {
+        $idCaixa = (int)$idCaixa;
         $sqlValor = "SELECT * FROM caixa WHERE id = $idCaixa";
         $resultValor = $conexao->query($sqlValor);
-        
+
         if ($resultValor && $resultValor->num_rows > 0) {
             $rowValor = $resultValor->fetch_assoc();
             $horaAbertura = $rowValor['horaabre'];
             $horaFechamento = $rowValor['horafecha'];
             $saldoAbre = (float)($rowValor['saldoabre'] ?? 0);
             $saldoFechaBanco = $rowValor['saldofecha'] !== null ? (float)$rowValor['saldofecha'] : null;
-            
-            $dataAbre = date("d/m/y", strtotime($horaAbertura));
-            $horaAbreFmt = $horaAbertura ? date("d/m/Y H:i", strtotime($horaAbertura)) : 'N/A';
-            $horaFechaFmt = $horaFechamento ? date("d/m/Y H:i", strtotime($horaFechamento)) : null;
+
+            $tsAbre = $horaAbertura ? strtotime($horaAbertura) : false;
+            $dataAbre = $tsAbre ? date("d/m/Y", $tsAbre) : 'N/A';
+            $diaSemana = $tsAbre ? $diasSemana[(int)date("w", $tsAbre)] : '';
+            $horaAbreCurta = $tsAbre ? date("H:i", $tsAbre) : '--:--';
+            $horaAbreFmt = $tsAbre ? date("d/m/Y H:i", $tsAbre) : 'N/A';
+
+            $tsFecha = $horaFechamento ? strtotime($horaFechamento) : false;
+            $horaFechaCurta = $tsFecha ? date("H:i", $tsFecha) : null;
+            $horaFechaFmt = $tsFecha ? date("d/m/Y H:i", $tsFecha) : null;
 
             // 1. Locações e pagamentos das suítes
             $sqlLocacoes = "
@@ -65,7 +76,7 @@ function calcularValorELocacoes($conexao, $idCaixas) {
                 WHERE r.idcaixaatual = $idCaixa
             ";
             $resultLocacoes = $conexao->query($sqlLocacoes);
-            
+
             $totalLocacoes = 0;
             $dinheiroLoc = 0.0;
             $pixLoc = 0.0;
@@ -85,14 +96,13 @@ function calcularValorELocacoes($conexao, $idCaixas) {
                 $valorQuartos = (float)$rowLoc['somaQuarto'];
                 $valorConsumoSuites = (float)$rowLoc['somaConsumoSuites'];
 
-                // Caso haja diferença de cartão sem registro detalhado em valorcartao, aloca em crédito
                 $difCartao = $cartaoLoc - ($creditoLoc + $debitoLoc);
                 if ($difCartao > 0.009) {
                     $creditoLoc += $difCartao;
                 }
             }
 
-            // 2. Descontos e Acréscimos (tabela justificativa)
+            // 2. Descontos e Acréscimos
             $descontos = 0.0;
             $acrescimos = 0.0;
             $sqlJust = "
@@ -154,7 +164,7 @@ function calcularValorELocacoes($conexao, $idCaixas) {
                 }
             }
 
-            // 4. Retiradas (Sangrias) e Despesas lançadas neste caixa
+            // 4. Retiradas e Despesas
             $retiradasTotal = 0.0;
             $resRet = @$conexao->query("SELECT COALESCE(SUM(valor), 0) AS total FROM retiradas_caixa WHERE idcaixa = $idCaixa");
             if ($resRet && $rowRet = $resRet->fetch_assoc()) {
@@ -167,7 +177,6 @@ function calcularValorELocacoes($conexao, $idCaixas) {
                 $despesasCaixaTotal = (float)$rowDesp['total'];
             }
 
-            // Totais consolidados por meio de pagamento
             $totalDinheiro = $dinheiroLoc + $avulsasDinheiro;
             $totalPix = $pixLoc + $avulsasPix;
             $totalCredito = $creditoLoc + $avulsasCredito;
@@ -182,8 +191,11 @@ function calcularValorELocacoes($conexao, $idCaixas) {
                 'valor_fechamento' => (float)$valorFechamento,
                 'total_locacoes' => (int)$totalLocacoes,
                 'data' => $dataAbre,
+                'dia_semana' => $diaSemana,
                 'hora_abre' => $horaAbertura,
                 'hora_fecha' => $horaFechamento,
+                'hora_abre_curta' => $horaAbreCurta,
+                'hora_fecha_curta' => $horaFechaCurta,
                 'hora_abre_fmt' => $horaAbreFmt,
                 'hora_fecha_fmt' => $horaFechaFmt,
                 'usuario_abre' => $rowValor['usuarioabre'] ?? '',
@@ -216,7 +228,7 @@ function carregarLocacoes($conexao, $idCaixas) {
     $locacoes = [];
     foreach ($idCaixas as $idCaixa) {
         $locacoes[$idCaixa] = [];
-        
+
         $consultaSQL = "SELECT rl.*, j.valor AS valor_justificativa, j.tipo 
                         FROM registralocado rl 
                         LEFT JOIN justificativa j ON rl.idlocacao = j.idlocacao 
@@ -230,7 +242,7 @@ function carregarLocacoes($conexao, $idCaixas) {
         while ($row = $resultadoLocacoes->fetch_assoc()) {
             $acrescimo = $row['tipo'] === 'acrescimo' ? (float)$row['valor_justificativa'] : 0.00;
             $desconto = $row['tipo'] === 'desconto' ? (float)$row['valor_justificativa'] : 0.00;
-            
+
             $valorQuarto = (float)$row['valorquarto'];
             $valorConsumo = (float)$row['valorconsumo'];
             $total = $valorQuarto + $valorConsumo + $acrescimo - $desconto;
@@ -247,8 +259,7 @@ function carregarLocacoes($conexao, $idCaixas) {
             ];
         }
         $statement->close();
-        
-        // Carrega as vendas avulsas
+
         $sqlAvulsas = "SELECT horario, descricao, quantidade, valortotal, formapagamento, tipo 
                        FROM vendas_avulsas 
                        WHERE idcaixa = ? ORDER BY horario";
@@ -256,12 +267,12 @@ function carregarLocacoes($conexao, $idCaixas) {
         $stmtAvulsa->bind_param("i", $idCaixa);
         $stmtAvulsa->execute();
         $resAvulsas = $stmtAvulsa->get_result();
-        
+
         while ($row = $resAvulsas->fetch_assoc()) {
             $tipoStr = "";
             if ($row['tipo'] === 'adiantamento') {
                 $tipoStr = " (Adiantamento)";
-            } else if ($row['tipo'] === 'funcionario') {
+            } elseif ($row['tipo'] === 'funcionario') {
                 $tipoStr = " (Func)";
             }
             $pgtoBadge = !empty($row['formapagamento']) ? " [" . strtoupper($row['formapagamento']) . "]" : "";
@@ -285,8 +296,7 @@ function carregarProdutosVendidos($conexao, $idCaixas) {
     $produtosVendidos = [];
     foreach ($idCaixas as $idCaixa) {
         $produtosVendidos[$idCaixa] = [];
-        
-        // 1. Produtos vendidos nas locações (tabela registravendido)
+
         $sqlLocacoes = "SELECT p.descricao AS produto, rv.quantidade, rv.valorunidade, rv.valortotal, rl.numquarto
                         FROM registravendido rv
                         JOIN produtos p ON rv.idproduto = p.idproduto
@@ -308,7 +318,6 @@ function carregarProdutosVendidos($conexao, $idCaixas) {
         }
         $stmt->close();
 
-        // 2. Vendas avulsas (tabela vendas_avulsas)
         $sqlAvulsas = "SELECT descricao, quantidade, valorunidade, valortotal, tipo 
                        FROM vendas_avulsas 
                        WHERE idcaixa = ? AND tipo != 'adiantamento'
@@ -323,7 +332,6 @@ function carregarProdutosVendidos($conexao, $idCaixas) {
             $desc = $row['descricao'];
             $origem = "Venda Avulsa" . ($row['tipo'] === 'funcionario' ? " (Func)" : "");
 
-            // Se qtd == 0 (fatia adicional de pagamento dividido do mesmo item), soma no item anterior de mesma descrição
             if ($qtd === 0 && !empty($produtosVendidos[$idCaixa])) {
                 $lastIdx = count($produtosVendidos[$idCaixa]) - 1;
                 if ($produtosVendidos[$idCaixa][$lastIdx]['descricao'] === $desc) {
@@ -346,53 +354,6 @@ function carregarProdutosVendidos($conexao, $idCaixas) {
         $stmtAv->close();
     }
     return $produtosVendidos;
-}
-
-// Verifica se foi recebido um valor por método POST
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST["period"])) {
-    $period = $_POST["period"];
-    switch ($period) {
-        case "7":
-            $dataInicio = date('Y-m-d', strtotime('-7 days')) . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "15":
-            $dataInicio = date('Y-m-d', strtotime('-15 days')) . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "30":
-            $dataInicio = date('Y-m-d', strtotime('-30 days')) . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "this_month":
-            $dataInicio = date('Y-m-01') . ' 00:00:00';
-            $dataFim = date('Y-m-t') . ' 23:59:59';
-            break;
-        case "last_month":
-            $dataInicio = date('Y-m-01', strtotime('-1 month')) . ' 00:00:00';
-            $dataFim = date('Y-m-t', strtotime('-1 month')) . ' 23:59:59';
-            break;
-        case "this_year":
-            $dataInicio = date('Y-01-01') . ' 00:00:00';
-            $dataFim = date('Y-m-d') . ' 23:59:59';
-            break;
-        case "custom":
-            if (isset($_POST["data_inicio"]) && isset($_POST["data_fim"])) {
-                $dataInicio = formatarData($_POST["data_inicio"], true);
-                $dataFim = formatarData($_POST["data_fim"], false);
-            } else {
-                $dataInicio = date('Y-m-01') . ' 00:00:00';
-                $dataFim = date('Y-m-t') . ' 23:59:59';
-            }
-            break;
-        default:
-            $dataInicio = date('Y-m-01') . ' 00:00:00';
-            $dataFim = date('Y-m-t') . ' 23:59:59';
-            break;
-    }
-} else {
-    $dataInicio = date('Y-m-01') . ' 00:00:00';
-    $dataFim = date('Y-m-t') . ' 23:59:59';
 }
 
 include 'verificar_acesso.php';
@@ -426,10 +387,47 @@ $paginaAtual = basename($_SERVER['PHP_SELF']);
 verificarCookie($conexao, $paginaAtual);
 verificarCargoUsuario(['admin']);
 
+$period = $_REQUEST['period'] ?? 'this_month';
+$customIni = $_REQUEST['data_inicio'] ?? date('Y-m-01');
+$customFim = $_REQUEST['data_fim'] ?? date('Y-m-d');
+
+switch ($period) {
+    case "7":
+        $dataInicio = date('Y-m-d', strtotime('-7 days')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "15":
+        $dataInicio = date('Y-m-d', strtotime('-15 days')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "30":
+        $dataInicio = date('Y-m-d', strtotime('-30 days')) . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "last_month":
+        $dataInicio = date('Y-m-01', strtotime('first day of last month')) . ' 00:00:00';
+        $dataFim = date('Y-m-t', strtotime('last day of last month')) . ' 23:59:59';
+        break;
+    case "this_year":
+        $dataInicio = date('Y-01-01') . ' 00:00:00';
+        $dataFim = date('Y-m-d') . ' 23:59:59';
+        break;
+    case "custom":
+        $dataInicio = formatarData($customIni, true);
+        $dataFim = formatarData($customFim, false);
+        break;
+    case "this_month":
+    default:
+        $period = 'this_month';
+        $dataInicio = date('Y-m-01') . ' 00:00:00';
+        $dataFim = date('Y-m-t') . ' 23:59:59';
+        break;
+}
+
 $dadosGeraisPorCaixa = [];
 if ($conexao === null) {
-    $resultado = []; 
-    $locacoes = []; 
+    $resultado = [];
+    $locacoes = [];
     $produtosVendidos = [];
 } else {
     $idCaixas = obterIdCaixa($conexao, $dataInicio, $dataFim);
@@ -439,10 +437,46 @@ if ($conexao === null) {
     }
     $locacoes = carregarLocacoes($conexao, $idCaixas);
     $produtosVendidos = carregarProdutosVendidos($conexao, $idCaixas);
+    $conexao->close();
 }
 
-if (isset($conexao) && $conexao !== null) {
-    $conexao->close();
+$totalPeriodo = 0.0;
+$totalLocPeriodo = 0;
+$totalDinPeriodo = 0.0;
+$totalPixPeriodo = 0.0;
+$totalCartaoPeriodo = 0.0;
+foreach ($resultado as $r) {
+    $totalPeriodo += $r['valor_fechamento'];
+    $totalLocPeriodo += $r['total_locacoes'];
+    $totalDinPeriodo += $r['dinheiro'];
+    $totalPixPeriodo += $r['pix'];
+    $totalCartaoPeriodo += $r['cartao_total'];
+}
+$ticketMedioPeriodo = $totalLocPeriodo > 0 ? ($totalPeriodo / $totalLocPeriodo) : 0.0;
+$periodoLabel = date('d/m/Y', strtotime($dataInicio)) . ' a ' . date('d/m/Y', strtotime($dataFim));
+
+$payload = [
+    'period' => $period,
+    'periodo_label' => $periodoLabel,
+    'resumo' => [
+        'total_periodo' => round($totalPeriodo, 2),
+        'qtd_caixas' => count($resultado),
+        'total_locacoes' => $totalLocPeriodo,
+        'ticket_medio' => round($ticketMedioPeriodo, 2),
+        'dinheiro' => round($totalDinPeriodo, 2),
+        'pix' => round($totalPixPeriodo, 2),
+        'cartao' => round($totalCartaoPeriodo, 2)
+    ],
+    'caixas' => $resultado,
+    'dadosGeraisCaixa' => $dadosGeraisPorCaixa,
+    'locacoes' => $locacoes,
+    'produtosVendidos' => $produtosVendidos
+];
+
+if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+    exit;
 }
 ?>
 <!DOCTYPE html>
@@ -450,505 +484,676 @@ if (isset($conexao) && $conexao !== null) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Extrato Diário</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="//code.jquery.com/ui/1.12.1/themes/base/jquery-ui.css">
+    <title>Extrato Diário - <?= htmlspecialchars(ucfirst($filial)) ?></title>
     <link rel="icon" href="imagens/iconeMI.png" type="image/png" sizes="32x32">
-    
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script src="https://code.jquery.com/ui/1.12.1/jquery-ui.js"></script>
-
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --bg-page: #f4f7fb;
+            --card-bg: #ffffff;
+            --card-border: #e2e8f0;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+        }
         body {
-            background-color: #f8f9fa;
-            margin-bottom: 85px;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-page);
+            color: var(--text-main);
         }
-        .container {
-            padding-top: 20px;
+        .main-container {
+            max-width: 1180px;
+            margin: 0 auto;
         }
-        .month-content {
-            margin-bottom: 15px;
+        .hero-box {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #fff;
+            border-radius: 18px;
+            padding: 20px 24px;
+            box-shadow: 0 14px 32px -14px rgba(15, 23, 42, 0.42);
         }
-        .page-title {
-            color: #0d6efd;
-            margin-bottom: 25px;
+        .hero-tile {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 14px;
+            padding: 13px 15px;
+            height: 100%;
+        }
+        .hero-tile-label {
+            font-size: 0.69rem;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            color: #94a3b8;
+            font-weight: 700;
+        }
+        .hero-tile-val {
+            font-size: 1.35rem;
+            font-weight: 800;
+            margin-top: 3px;
+            line-height: 1.2;
+        }
+        .filter-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 14px 16px;
+            box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.12);
+        }
+        .period-chip {
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            color: #334155;
+            border-radius: 999px;
+            padding: 6px 13px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .period-chip:hover {
+            background: #e2e8f0;
+            color: #0f172a;
+        }
+        .period-chip.active {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+        }
+        .shift-card {
+            background: #ffffff;
+            border: 1px solid var(--card-border);
+            border-radius: 15px;
+            padding: 15px 16px;
+            height: 100%;
+            cursor: pointer;
+            transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+            box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.12);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            overflow: hidden;
+        }
+        .shift-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3.5px;
+            background: #2563eb;
+        }
+        .shift-card.aberto::before {
+            background: #10b981;
+        }
+        .shift-card:hover {
+            transform: translateY(-3px);
+            border-color: #93c5fd;
+            box-shadow: 0 12px 24px -10px rgba(37, 99, 235, 0.22);
+        }
+        .shift-total {
+            font-size: 1.42rem;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.15;
+        }
+        .pay-pill {
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 3px 7px;
+            border-radius: 7px;
+            background: #f1f5f9;
+            color: #475569;
+            white-space: nowrap;
+        }
+        .shift-meta {
+            font-size: 0.78rem;
+            color: #64748b;
+            border-top: 1px solid #f1f5f9;
+            padding-top: 9px;
+            margin-top: 10px;
         }
         .geral-card {
-            border: 1px solid rgba(0, 0, 0, 0.08);
-            border-radius: 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 13px;
             background: #ffffff;
+            overflow: hidden;
         }
         .geral-list-item {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 0.6rem 1rem;
+            padding: 0.62rem 1rem;
             border-bottom: 1px solid #f1f5f9;
-            font-size: 0.92rem;
+            font-size: 0.89rem;
+            gap: 8px;
         }
-        .geral-list-item:last-child {
+        .geral-list-item:last-child { border-bottom: none; }
+        .modal-header-dark {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #fff;
             border-bottom: none;
+        }
+        .modal-tab-btn {
+            border: 1px solid rgba(255,255,255,0.22);
+            color: #cbd5e1;
+            background: rgba(255,255,255,0.06);
+            font-weight: 600;
+            font-size: 0.8rem;
+            border-radius: 999px !important;
+            padding: 5px 12px;
+        }
+        .modal-tab-btn:hover { color: #fff; background: rgba(255,255,255,0.14); }
+        .modal-tab-btn.active {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #fff;
+        }
+        @media (max-width: 576px) {
+            .hero-box { padding: 16px; border-radius: 15px; }
+            .hero-tile { padding: 11px 12px; }
+            .hero-tile-val { font-size: 1.15rem; }
+            .shift-card { padding: 13px 14px; }
+            .shift-total { font-size: 1.25rem; }
         }
     </style>
 </head>
 <body>
-    <script type="application/json" id="extrato-json-data"><?php echo json_encode(['dadosGeraisCaixa' => $dadosGeraisPorCaixa, 'locacoes' => $locacoes, 'produtosVendidos' => $produtosVendidos]); ?></script>
-    <script>
-        const _extratoInit = JSON.parse(document.getElementById('extrato-json-data').textContent);
-        let dadosGeraisCaixa = _extratoInit.dadosGeraisCaixa;
-        let locacoes = _extratoInit.locacoes;
-        let produtosVendidos = _extratoInit.produtosVendidos;
-    </script>
-    
-    <div class="container">
-        <h3 class="text-center page-title">Extrato Diário</h3>
-        
-        <div class="options mb-4 p-3 border rounded bg-white shadow-sm">
-            <form id="formExtrato" method="post" action="ExtratoDiario.php" class="row g-3 align-items-end justify-content-center">
-                
-                <div class="col-md-5 col-lg-3">
-                    <label for="period" class="form-label fw-bold">Selecione o período:</label>
-                    <select name="period" id="period" class="form-select">
-                        <option value="7" <?php echo (isset($period) && $period == '7') ? 'selected' : ''; ?>>Últimos 7 dias</option>
-                        <option value="15" <?php echo (isset($period) && $period == '15') ? 'selected' : ''; ?>>Últimos 15 dias</option>
-                        <option value="30" <?php echo (isset($period) && $period == '30') ? 'selected' : ''; ?>>Últimos 30 dias</option>
-                        <option value="this_month" <?php echo (!isset($period) || $period == 'this_month') ? 'selected' : ''; ?>>Este Mês</option>
-                        <option value="last_month" <?php echo (isset($period) && $period == 'last_month') ? 'selected' : ''; ?>>Mês Passado</option>
-                        <option value="this_year" <?php echo (isset($period) && $period == 'this_year') ? 'selected' : ''; ?>>Anual (Este Ano)</option>
-                        <option value="custom" <?php echo (isset($period) && $period == 'custom') ? 'selected' : ''; ?>>Definir um Período</option>
-                    </select>
-                </div>
-                
-                <div id="custom_period" class="row g-3 <?php echo (isset($period) && $period == 'custom') ? '' : 'd-none'; ?> justify-content-center">
-                    <div class="col-md-3">
-                        <label for="data_inicio" class="form-label">Data de Início:</label>
-                        <input type="text" id="data_inicio" name="data_inicio" class="form-control" value="<?php echo isset($_POST['data_inicio']) ? htmlspecialchars($_POST['data_inicio']) : ''; ?>">
-                    </div>
-                    <div class="col-md-3">
-                        <label for="data_fim" class="form-label">Data de Fim:</label>
-                        <input type="text" id="data_fim" name="data_fim" class="form-control" value="<?php echo isset($_POST['data_fim']) ? htmlspecialchars($_POST['data_fim']) : ''; ?>">
-                    </div>
-                </div>
 
-                <div class="col-md-auto">
-                    <button type="submit" class="btn btn-primary mt-3 mt-md-0">Filtrar</button>
-                </div>
-            </form>  
-        </div> 
-        
-        <div class="content-panel row" id="painelConteudo">
-            <?php if (empty($resultado)): ?>
-                <div class="col-12">
-                    <div class="alert alert-warning text-center" role="alert">
-                        Nenhum resultado encontrado para o período selecionado.
-                    </div>
-                </div>
-            <?php endif; ?>
+<div class="container-fluid py-3 px-3 px-md-4 main-container">
 
-            <?php foreach ($resultado as $res): ?>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-3 mb-4">
-                    <div class="card shadow-sm month-content h-100" onclick="exibirLocacoesNoModal(<?php echo $res['id_caixa']; ?>, '<?php echo $res['data']; ?>')" style="cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease;" onmouseover="this.style.transform='translateY(-3px)'; this.style.boxShadow='0 8px 16px rgba(0,0,0,0.1)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='';" title="Clique para ver os detalhes deste caixa">
-                        <div class="card-body d-flex flex-column">
-                            <h5 class="card-title text-primary text-center"><?php echo $res['data']; ?></h5>
-                            <p class="card-text text-center fw-bold mb-2">
-                                <span class="text-muted">R$:</span>
-                                <?php echo number_format($res['valor_fechamento'], 2, ',', '.'); ?> 
-                                | 
-                                <span class="text-muted">Locações:</span>
-                                <?php echo $res['total_locacoes']; ?>
-                            </p>
-                            <div class="text-start small text-muted mb-0" style="font-size: 0.82rem; line-height: 1.4;">
-                                <div class="d-flex justify-content-between border-bottom pb-1 mb-1 border-light-subtle">
-                                    <span>Abertura:</span>
-                                    <span class="fw-medium text-dark"><?php echo date("H:i", strtotime($res['hora_abre'])); ?> <span class="text-secondary">(<?php echo htmlspecialchars($res['usuario_abre'] ?: 'N/A'); ?>)</span></span>
-                                </div>
-                                <div class="d-flex justify-content-between">
-                                    <span>Fechamento:</span>
-                                    <span class="fw-medium text-dark">
-                                        <?php if (!empty($res['hora_fecha'])): ?>
-                                            <?php echo date("H:i", strtotime($res['hora_fecha'])); ?> 
-                                            <span class="text-secondary">(<?php echo htmlspecialchars($res['usuario_fecha'] ?: 'N/A'); ?>)</span>
-                                        <?php else: ?>
-                                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill" style="font-size: 0.7rem; padding: 2px 6px;">Aberto</span>
-                                        <?php endif; ?>
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
+    <!-- Hero Resumo do Período -->
+    <div class="hero-box mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-3 mb-3 border-bottom" style="border-color: rgba(255,255,255,0.12) !important;">
+            <div class="d-flex align-items-center gap-2">
+                <div class="d-flex align-items-center justify-content-center rounded-3" style="width:38px;height:38px;background:rgba(59,130,246,0.2);color:#60a5fa;">
+                    <i class="bi bi-calendar3-week fs-5"></i>
+                </div>
+                <div>
+                    <h5 class="mb-0 fw-bold">Extrato Diário</h5>
+                    <div class="small text-white-50">
+                        Filial <strong class="text-white text-uppercase"><?= htmlspecialchars($filial) ?></strong>
+                        <span class="mx-1">•</span>
+                        <span id="lblPeriodo" class="text-white"><?= htmlspecialchars($periodoLabel) ?></span>
                     </div>
                 </div>
-            <?php endforeach; ?>
-        </div> 
-    </div> 
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" id="btnRecarregar" onclick="carregarExtrato()">
+                <i class="bi bi-arrow-clockwise me-1"></i> Atualizar
+            </button>
+        </div>
 
-    <div class="modal fade" id="locacoesModal" tabindex="-1" aria-labelledby="locacoesModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <h5 class="modal-title mb-0" id="locacoesModalLabel">Detalhes do Caixa - <span id="modalData"></span></h5>
-                    <div class="btn-group ms-auto me-2" role="group" aria-label="Visualização">
-                        <button type="button" class="btn btn-sm btn-outline-primary active" id="btnVerGeral" onclick="alternarVisualizacao('geral')">
-                            <i class="bi bi-card-list me-1"></i>Geral
-                        </button>
-                        <button type="button" class="btn btn-sm btn-outline-primary" id="btnVerLocacoes" onclick="alternarVisualizacao('locacoes')">
-                            <i class="bi bi-door-open me-1"></i>Locações
-                        </button>
-                        <button type="button" class="btn btn-sm btn-outline-primary" id="btnVerProdutos" onclick="alternarVisualizacao('produtos')">
-                            <i class="bi bi-box-seam me-1"></i>Produtos
-                        </button>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <div class="row g-2 g-md-3">
+            <div class="col-6 col-md-3">
+                <div class="hero-tile">
+                    <div class="hero-tile-label">Faturado no Período</div>
+                    <div class="hero-tile-val text-success" id="kpiTotalPeriodo">R$ <?= number_format($totalPeriodo, 2, ',', '.') ?></div>
                 </div>
-                <div class="modal-body p-0">
-                    <!-- ABA 1: GERAL (Dados completos do caixa) -->
-                    <div id="painelGeralContainer" class="p-3 bg-light">
-                    </div>
-
-                    <!-- ABA 2: LOCAÇÕES -->
-                    <div class="table-responsive d-none" id="tabelaLocacoesContainer">
-                        <table class="table table-sm table-striped table-hover mb-0">
-                            <thead class="table-light sticky-top">
-                                <tr>
-                                    <th>Início</th>
-                                    <th>Fim</th>
-                                    <th>Quarto</th>
-                                    <th>Vlr Quarto</th>
-                                    <th>Vlr Consumo</th>
-                                    <th>Desconto</th>
-                                    <th>Acréscimo</th>
-                                    <th>Total</th>
-                                </tr>
-                            </thead>
-                            <tbody id="modalLocacoesBody">
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <!-- ABA 3: PRODUTOS -->
-                    <div class="table-responsive d-none" id="tabelaProdutosContainer">
-                        <table class="table table-sm table-striped table-hover mb-0">
-                            <thead class="table-light sticky-top">
-                                <tr>
-                                    <th>Produto</th>
-                                    <th>Quantidade</th>
-                                    <th>Vlr Unitário</th>
-                                    <th>Vlr Total</th>
-                                    <th>Origem</th>
-                                </tr>
-                            </thead>
-                            <tbody id="modalProdutosBody">
-                            </tbody>
-                        </table>
-                    </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="hero-tile">
+                    <div class="hero-tile-label">Caixas / Turnos</div>
+                    <div class="hero-tile-val text-white" id="kpiQtdCaixas"><?= count($resultado) ?></div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="hero-tile">
+                    <div class="hero-tile-label">Hospedagens</div>
+                    <div class="hero-tile-val text-info" id="kpiTotalLoc"><?= $totalLocPeriodo ?></div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="hero-tile">
+                    <div class="hero-tile-label">Ticket Médio</div>
+                    <div class="hero-tile-val text-white" id="kpiTicketMedio">R$ <?= number_format($ticketMedioPeriodo, 2, ',', '.') ?></div>
                 </div>
             </div>
         </div>
     </div>
 
-    <script>
-        $(function() {
-            function carregarExtratoAjax() {
-                const form = document.getElementById('formExtrato');
-                const painel = document.getElementById('painelConteudo');
-                const btn = form.querySelector('button[type="submit"]');
-                painel.style.transition = 'opacity 0.2s ease';
-                painel.style.opacity = '0.45';
-                if (btn) {
-                    btn.disabled = true;
-                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Carregando...';
-                }
+    <!-- Barra de Filtros Instantâneos (AJAX) -->
+    <div class="filter-card mb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2" id="periodChips">
+            <button type="button" class="period-chip <?= $period === '7' ? 'active' : '' ?>" data-period="7">7 dias</button>
+            <button type="button" class="period-chip <?= $period === '15' ? 'active' : '' ?>" data-period="15">15 dias</button>
+            <button type="button" class="period-chip <?= $period === '30' ? 'active' : '' ?>" data-period="30">30 dias</button>
+            <button type="button" class="period-chip <?= $period === 'this_month' ? 'active' : '' ?>" data-period="this_month">Este Mês</button>
+            <button type="button" class="period-chip <?= $period === 'last_month' ? 'active' : '' ?>" data-period="last_month">Mês Passado</button>
+            <button type="button" class="period-chip <?= $period === 'this_year' ? 'active' : '' ?>" data-period="this_year">Este Ano</button>
+            <button type="button" class="period-chip <?= $period === 'custom' ? 'active' : '' ?>" data-period="custom">
+                <i class="bi bi-sliders me-1"></i>Personalizado
+            </button>
+        </div>
 
-                fetch('ExtratoDiario.php', { method: 'POST', body: new FormData(form) })
-                    .then(r => r.text())
-                    .then(html => {
-                        const doc = new DOMParser().parseFromString(html, 'text/html');
-                        const novoPainel = doc.getElementById('painelConteudo');
-                        const novoJsonEl = doc.getElementById('extrato-json-data');
-                        if (novoPainel) painel.innerHTML = novoPainel.innerHTML;
-                        if (novoJsonEl) {
-                            const parsed = JSON.parse(novoJsonEl.textContent);
-                            dadosGeraisCaixa = parsed.dadosGeraisCaixa;
-                            locacoes = parsed.locacoes;
-                            produtosVendidos = parsed.produtosVendidos;
-                        }
-                    })
-                    .catch(() => alert('Erro ao carregar o extrato diário.'))
-                    .finally(() => {
-                        painel.style.opacity = '1';
-                        if (btn) {
-                            btn.disabled = false;
-                            btn.innerHTML = 'Filtrar';
-                        }
-                    });
-            }
+        <form id="formCustomPeriod" class="row g-2 align-items-end mt-2 pt-2 border-top <?= $period === 'custom' ? '' : 'd-none' ?>">
+            <div class="col-6 col-md-3">
+                <label for="data_inicio" class="form-label small fw-semibold text-muted mb-1">Data Início</label>
+                <input type="date" id="data_inicio" name="data_inicio" class="form-control form-control-sm" value="<?= htmlspecialchars(preg_match('/^\d{4}-\d{2}-\d{2}$/', $customIni) ? $customIni : date('Y-m-01')) ?>">
+            </div>
+            <div class="col-6 col-md-3">
+                <label for="data_fim" class="form-label small fw-semibold text-muted mb-1">Data Fim</label>
+                <input type="date" id="data_fim" name="data_fim" class="form-control form-control-sm" value="<?= htmlspecialchars(preg_match('/^\d{4}-\d{2}-\d{2}$/', $customFim) ? $customFim : date('Y-m-d')) ?>">
+            </div>
+            <div class="col-12 col-md-auto">
+                <button type="submit" class="btn btn-sm btn-primary rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-funnel-fill me-1"></i> Aplicar Período
+                </button>
+            </div>
+        </form>
+    </div>
 
-            $("#period").change(function() {
-                if ($(this).val() == 'custom') {
-                    $("#custom_period").removeClass('d-none');
-                } else {
-                    $("#custom_period").addClass('d-none');
-                    carregarExtratoAjax();
-                }
-            });
+    <!-- Grade de Caixas / Turnos -->
+    <div class="row g-3" id="painelConteudo" style="transition: opacity 0.2s ease;"></div>
 
-            $("#formExtrato").submit(function(e) {
-                e.preventDefault();
-                carregarExtratoAjax();
-            });
+</div>
 
-            $("#data_inicio, #data_fim").datepicker({
-                dateFormat: 'dd/mm/yy',
-                dayNames: ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'],
-                dayNamesMin: ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'],
-                monthNames: ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'],
-                monthNamesShort: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
-                nextText: 'Próximo',
-                prevText: 'Anterior'
-            });
-        });
+<!-- Modal Detalhes do Caixa (3 Abas: Geral, Locações, Produtos) -->
+<div class="modal fade" id="locacoesModal" tabindex="-1" aria-labelledby="locacoesModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header modal-header-dark d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                <div>
+                    <h5 class="modal-title mb-0 fw-bold" id="locacoesModalLabel">
+                        <i class="bi bi-receipt-cutoff text-info me-2"></i><span id="modalData"></span>
+                    </h5>
+                </div>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <div class="d-flex gap-1" role="group" aria-label="Visualização">
+                        <button type="button" class="btn btn-sm modal-tab-btn active" id="btnVerGeral" onclick="alternarVisualizacao('geral')">
+                            <i class="bi bi-card-list me-1"></i>Geral
+                        </button>
+                        <button type="button" class="btn btn-sm modal-tab-btn" id="btnVerLocacoes" onclick="alternarVisualizacao('locacoes')">
+                            <i class="bi bi-door-open me-1"></i>Locações
+                        </button>
+                        <button type="button" class="btn btn-sm modal-tab-btn" id="btnVerProdutos" onclick="alternarVisualizacao('produtos')">
+                            <i class="bi bi-box-seam me-1"></i>Produtos
+                        </button>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white ms-1" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+            </div>
+            <div class="modal-body p-0 bg-light">
+                <div id="painelGeralContainer" class="p-3"></div>
 
-        function formatarMoeda(valor) {
-            return "R$ " + parseFloat(valor || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-        }
-        
-        function dataSemAno(data) {
-            const dataObj = new Date(data);
-            if (isNaN(dataObj)) return '';
-            const dia = String(dataObj.getDate()).padStart(2, '0');
-            const mes = String(dataObj.getMonth() + 1).padStart(2, '0');
-            const hora = String(dataObj.getHours()).padStart(2, '0');
-            const minuto = String(dataObj.getMinutes()).padStart(2, '0');
-            return `${dia}/${mes} ${hora}:${minuto}`;
-        }
+                <div class="table-responsive d-none bg-white" id="tabelaLocacoesContainer">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light sticky-top">
+                            <tr>
+                                <th>Início</th>
+                                <th>Fim</th>
+                                <th>Quarto / Item</th>
+                                <th class="text-end">Quarto</th>
+                                <th class="text-end">Consumo</th>
+                                <th class="text-end">Desc.</th>
+                                <th class="text-end">Acrés.</th>
+                                <th class="text-end">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody id="modalLocacoesBody"></tbody>
+                    </table>
+                </div>
 
-        function renderizarAbaGeral(info) {
-            if (!info) {
-                return `<div class="alert alert-secondary m-0">Dados gerais deste caixa não encontrados.</div>`;
-            }
+                <div class="table-responsive d-none bg-white" id="tabelaProdutosContainer">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light sticky-top">
+                            <tr>
+                                <th>Produto</th>
+                                <th class="text-center">Qtd</th>
+                                <th class="text-end">Unitário</th>
+                                <th class="text-end">Total</th>
+                                <th>Origem</th>
+                            </tr>
+                        </thead>
+                        <tbody id="modalProdutosBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer bg-white border-top">
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Fechar</button>
+            </div>
+        </div>
+    </div>
+</div>
 
-            const statusBadge = info.hora_fecha_fmt
-                ? `<span class="badge bg-secondary">Fechado</span>`
-                : `<span class="badge bg-success">Caixa Aberto</span>`;
+<?php include 'menu.php'; ?>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script type="application/json" id="extrato-json-data"><?= json_encode($payload, JSON_UNESCAPED_UNICODE) ?></script>
+<script>
+let estado = JSON.parse(document.getElementById('extrato-json-data').textContent);
+let periodoAtual = estado.period || 'this_month';
 
-            const fechamentoTexto = info.hora_fecha_fmt
-                ? `${info.hora_fecha_fmt} <span class="text-muted">(${info.usuario_fecha || 'N/A'})</span>`
-                : `<span class="text-success fw-semibold">Em andamento</span>`;
+const fmtBRL = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-            return `
-                <!-- Banner Faturamento Total do Caixa -->
-                <div class="card bg-primary text-white shadow-sm mb-3 border-0">
-                    <div class="card-body py-3 d-flex flex-column flex-md-row justify-content-between align-items-center text-center text-md-start">
-                        <div>
-                            <div class="small text-white-50 text-uppercase fw-semibold">Faturamento Total do Caixa #${info.id_caixa}</div>
-                            <div class="fs-3 fw-bold">${formatarMoeda(info.valor_fechamento)}</div>
+function escHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function dataSemAno(data) {
+    if (!data) return '—';
+    const iso = String(data).replace(' ', 'T');
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return data;
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm} ${hh}:${mi}`;
+}
+
+function renderizarListaCaixas() {
+    const r = estado.resumo || {};
+    document.getElementById('lblPeriodo').textContent = estado.periodo_label || '';
+    document.getElementById('kpiTotalPeriodo').textContent = fmtBRL(r.total_periodo);
+    document.getElementById('kpiQtdCaixas').textContent = r.qtd_caixas ?? 0;
+    document.getElementById('kpiTotalLoc').textContent = r.total_locacoes ?? 0;
+    document.getElementById('kpiTicketMedio').textContent = fmtBRL(r.ticket_medio);
+
+    const painel = document.getElementById('painelConteudo');
+    const caixas = estado.caixas || [];
+
+    if (!caixas.length) {
+        painel.innerHTML = `
+            <div class="col-12">
+                <div class="bg-white border rounded-4 p-5 text-center text-muted">
+                    <i class="bi bi-calendar-x fs-1 d-block mb-2 opacity-50"></i>
+                    <div class="fw-semibold">Nenhum caixa encontrado neste período.</div>
+                    <div class="small mt-1">Selecione outro intervalo de datas acima.</div>
+                </div>
+            </div>`;
+        return;
+    }
+
+    painel.innerHTML = caixas.map(c => {
+        const aberto = !c.hora_fecha;
+        const badgeStatus = aberto
+            ? `<span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle">Aberto</span>`
+            : `<span class="badge rounded-pill bg-light text-secondary border">Fechado</span>`;
+
+        const fechaHtml = aberto
+            ? `<span class="text-success fw-semibold">Em andamento</span>`
+            : `<strong class="text-dark">${escHtml(c.hora_fecha_curta)}</strong> <span class="text-muted">(${escHtml(c.usuario_fecha || 'N/A')})</span>`;
+
+        return `
+            <div class="col-12 col-sm-6 col-lg-4">
+                <div class="shift-card ${aberto ? 'aberto' : ''}" onclick="exibirLocacoesNoModal(${c.id_caixa})">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="fw-bold text-primary">${escHtml(c.data)}</span>
+                                ${c.dia_semana ? `<span class="badge bg-primary-subtle text-primary rounded-pill">${escHtml(c.dia_semana)}</span>` : ''}
+                            </div>
+                            ${badgeStatus}
                         </div>
-                        <div class="mt-2 mt-md-0 text-md-end">
-                            <div>${statusBadge}</div>
-                            <div class="small text-white-50 mt-1">Hospedagens: <strong class="text-white">${info.total_locacoes}</strong> | Ticket Médio: <strong class="text-white">${formatarMoeda(info.ticket_medio)}</strong></div>
+
+                        <div class="d-flex justify-content-between align-items-baseline gap-2 mb-2">
+                            <div class="shift-total">${fmtBRL(c.valor_fechamento)}</div>
+                            <span class="badge rounded-pill bg-light text-dark border fw-semibold">
+                                <i class="bi bi-door-closed me-1 text-primary"></i>${c.total_locacoes} loc.
+                            </span>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-1">
+                            <span class="pay-pill"><i class="bi bi-cash text-success me-1"></i>${fmtBRL(c.dinheiro)}</span>
+                            <span class="pay-pill"><i class="bi bi-qr-code text-info me-1"></i>${fmtBRL(c.pix)}</span>
+                            <span class="pay-pill"><i class="bi bi-credit-card text-primary me-1"></i>${fmtBRL(c.cartao_total)}</span>
+                        </div>
+                    </div>
+
+                    <div class="shift-meta">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span>Abertura</span>
+                            <span><strong class="text-dark">${escHtml(c.hora_abre_curta)}</strong> <span class="text-muted">(${escHtml(c.usuario_abre || 'N/A')})</span></span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span>Fechamento</span>
+                            <span>${fechaHtml}</span>
                         </div>
                     </div>
                 </div>
+            </div>`;
+    }).join('');
+}
 
-                <div class="row g-3">
-                    <!-- Coluna 1: Dados do Turno e Resumo de Vendas -->
-                    <div class="col-12 col-lg-6">
-                        <div class="geral-card shadow-sm mb-3">
-                            <div class="card-header bg-white fw-bold py-2 border-bottom">
-                                <i class="bi bi-clock-history text-primary me-1"></i> Dados de Abertura e Fechamento
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">ID do Caixa:</span>
-                                <strong>#${info.id_caixa}</strong>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Abertura:</span>
-                                <span><strong>${info.hora_abre_fmt}</strong> <span class="text-secondary">(${info.usuario_abre || 'N/A'})</span></span>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Fechamento:</span>
-                                <span><strong>${fechamentoTexto}</strong></span>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Saldo Inicial (Troco):</span>
-                                <span class="fw-semibold">${formatarMoeda(info.saldo_abre)}</span>
-                            </div>
-                        </div>
+async function carregarExtrato(novoPeriodo = null) {
+    if (novoPeriodo) periodoAtual = novoPeriodo;
 
-                        <div class="geral-card shadow-sm">
-                            <div class="card-header bg-white fw-bold py-2 border-bottom">
-                                <i class="bi bi-receipt text-primary me-1"></i> Origem das Receitas e Ajustes
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Quant. de Hospedagens:</span>
-                                <strong>${info.total_locacoes}</strong>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Valor Hospedagens (Suítes):</span>
-                                <span class="fw-semibold">${formatarMoeda(info.valor_quartos)}</span>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Consumo nas Suítes:</span>
-                                <span class="fw-semibold">${formatarMoeda(info.valor_consumo_suites)}</span>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Vendas Avulsas:</span>
-                                <span class="fw-semibold">${formatarMoeda(info.valor_vendas_avulsas)}</span>
-                            </div>
-                            <div class="geral-list-item bg-light">
-                                <strong>Consumo Total (Suítes + Avulsas):</strong>
-                                <strong>${formatarMoeda(info.valor_consumo_total)}</strong>
-                            </div>
-                            <div class="geral-list-item text-danger">
-                                <span>Descontos Concedidos (-):</span>
-                                <strong>- ${formatarMoeda(info.descontos)}</strong>
-                            </div>
-                            <div class="geral-list-item text-success">
-                                <span>Acréscimos (+):</span>
-                                <strong>+ ${formatarMoeda(info.acrescimos)}</strong>
-                            </div>
-                        </div>
-                    </div>
+    const painel = document.getElementById('painelConteudo');
+    const btn = document.getElementById('btnRecarregar');
+    painel.style.opacity = '0.45';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> ...';
+    }
 
-                    <!-- Coluna 2: Recebimentos por Forma de Pagamento e Movimentações -->
-                    <div class="col-12 col-lg-6">
-                        <div class="geral-card shadow-sm mb-3">
-                            <div class="card-header bg-white fw-bold py-2 border-bottom">
-                                <i class="bi bi-wallet2 text-success me-1"></i> Entradas por Forma de Pagamento
-                            </div>
-                            <div class="geral-list-item">
-                                <span><i class="bi bi-cash-stack text-success me-2"></i><strong>Dinheiro:</strong></span>
-                                <span class="fw-bold text-dark">${formatarMoeda(info.dinheiro)}</span>
-                            </div>
-                            <div class="geral-list-item">
-                                <span><i class="bi bi-qr-code text-info me-2"></i><strong>Pix:</strong></span>
-                                <span class="fw-bold text-dark">${formatarMoeda(info.pix)}</span>
-                            </div>
-                            <div class="geral-list-item bg-light">
-                                <span><i class="bi bi-credit-card-2-front text-primary me-2"></i><strong>Cartão (Total):</strong></span>
-                                <span class="fw-bold text-primary">${formatarMoeda(info.cartao_total)}</span>
-                            </div>
-                            <div class="geral-list-item ps-4">
-                                <span class="text-muted">• Cartão de Crédito:</span>
-                                <span class="fw-semibold">${formatarMoeda(info.credito)}</span>
-                            </div>
-                            <div class="geral-list-item ps-4">
-                                <span class="text-muted">• Cartão de Débito:</span>
-                                <span class="fw-semibold">${formatarMoeda(info.debito)}</span>
-                            </div>
-                        </div>
+    const params = new URLSearchParams({ ajax: '1', period: periodoAtual });
+    if (periodoAtual === 'custom') {
+        params.set('data_inicio', document.getElementById('data_inicio').value);
+        params.set('data_fim', document.getElementById('data_fim').value);
+    }
 
-                        <div class="geral-card shadow-sm">
-                            <div class="card-header bg-white fw-bold py-2 border-bottom">
-                                <i class="bi bi-arrow-left-right text-warning me-1"></i> Outras Movimentações no Caixa
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Retiradas / Sangrias (-):</span>
-                                <span class="fw-semibold text-danger">- ${formatarMoeda(info.retiradas)}</span>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Despesas Pagas no Caixa (-):</span>
-                                <span class="fw-semibold text-danger">- ${formatarMoeda(info.despesas_caixa)}</span>
-                            </div>
-                            <div class="geral-list-item">
-                                <span class="text-muted">Adiantamentos de Funcionários:</span>
-                                <span class="fw-semibold text-primary">${formatarMoeda(info.adiantamentos)}</span>
-                            </div>
-                        </div>
+    try {
+        const resp = await fetch('ExtratoDiario.php?' + params.toString(), { credentials: 'same-origin' });
+        estado = await resp.json();
+        renderizarListaCaixas();
+    } catch (e) {
+        console.error(e);
+    } finally {
+        painel.style.opacity = '1';
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i> Atualizar';
+        }
+    }
+}
+
+document.querySelectorAll('#periodChips .period-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+        document.querySelectorAll('#periodChips .period-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        const p = chip.dataset.period;
+        const customForm = document.getElementById('formCustomPeriod');
+        if (p === 'custom') {
+            periodoAtual = 'custom';
+            customForm.classList.remove('d-none');
+        } else {
+            customForm.classList.add('d-none');
+            carregarExtrato(p);
+        }
+    });
+});
+
+document.getElementById('formCustomPeriod').addEventListener('submit', (e) => {
+    e.preventDefault();
+    carregarExtrato('custom');
+});
+
+function renderizarAbaGeral(info) {
+    if (!info) {
+        return `<div class="alert alert-secondary m-0">Dados gerais deste caixa não encontrados.</div>`;
+    }
+
+    const statusBadge = info.hora_fecha_fmt
+        ? `<span class="badge bg-secondary rounded-pill">Fechado</span>`
+        : `<span class="badge bg-success rounded-pill">Caixa Aberto</span>`;
+
+    const fechamentoTexto = info.hora_fecha_fmt
+        ? `${escHtml(info.hora_fecha_fmt)} <span class="text-muted">(${escHtml(info.usuario_fecha || 'N/A')})</span>`
+        : `<span class="text-success fw-semibold">Em andamento</span>`;
+
+    return `
+        <div class="rounded-4 text-white p-3 mb-3 shadow-sm" style="background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-center text-center text-md-start gap-2">
+                <div>
+                    <div class="small text-white-50 text-uppercase fw-semibold">Faturamento Total do Turno</div>
+                    <div class="fs-2 fw-bold">${fmtBRL(info.valor_fechamento)}</div>
+                </div>
+                <div class="text-md-end">
+                    <div>${statusBadge}</div>
+                    <div class="small text-white-50 mt-1">
+                        Hospedagens: <strong class="text-white">${info.total_locacoes}</strong>
+                        • Ticket Médio: <strong class="text-white">${fmtBRL(info.ticket_medio)}</strong>
                     </div>
                 </div>
-            `;
-        }
-        
-        function exibirLocacoesNoModal(idCaixa, dataCaixa) {
-            const modalTitleSpan = document.getElementById('modalData');
-            const painelGeral = document.getElementById('painelGeralContainer');
-            const tabelaBody = document.getElementById('modalLocacoesBody');
-            const tabelaProdutosBody = document.getElementById('modalProdutosBody');
-            
-            painelGeral.innerHTML = renderizarAbaGeral(dadosGeraisCaixa[idCaixa]);
-            tabelaBody.innerHTML = '';
-            tabelaProdutosBody.innerHTML = '';
-            
-            modalTitleSpan.textContent = dataCaixa + ' (Caixa #' + idCaixa + ')';
+            </div>
+        </div>
 
-            // Abre por padrão na aba Geral
-            alternarVisualizacao('geral');
+        <div class="row g-3">
+            <div class="col-12 col-lg-6">
+                <div class="geral-card shadow-sm mb-3">
+                    <div class="px-3 py-2 bg-white fw-bold border-bottom small text-uppercase text-muted">
+                        <i class="bi bi-clock-history text-primary me-1"></i> Abertura e Fechamento
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Abertura</span>
+                        <span><strong>${escHtml(info.hora_abre_fmt)}</strong> <span class="text-secondary">(${escHtml(info.usuario_abre || 'N/A')})</span></span>
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Fechamento</span>
+                        <span><strong>${fechamentoTexto}</strong></span>
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Saldo Inicial (Troco)</span>
+                        <span class="fw-semibold">${fmtBRL(info.saldo_abre)}</span>
+                    </div>
+                </div>
 
-            // Preenche a tabela de locações
-            if (locacoes[idCaixa] && locacoes[idCaixa].length > 0) {
-                locacoes[idCaixa].forEach(locacao => {
-                    const row = tabelaBody.insertRow();
-                    row.innerHTML = `
-                        <td>${dataSemAno(locacao.horainicio)}</td>
-                        <td>${locacao.horafim ? dataSemAno(locacao.horafim) : 'N/A'}</td>
-                        <td>${locacao.numquarto}</td>
-                        <td>${formatarMoeda(locacao.valorquarto)}</td>
-                        <td>${formatarMoeda(locacao.valorconsumo)}</td>
-                        <td class="text-danger">${formatarMoeda(locacao.desconto)}</td>
-                        <td class="text-success">${formatarMoeda(locacao.acrescimo)}</td>
-                        <td class="fw-semibold">${formatarMoeda(locacao.total)}</td>`;
-                });
-            } else {
-                const row = tabelaBody.insertRow();
-                row.innerHTML = `<td colspan="8" class="text-center text-muted py-3">Nenhuma locação encontrada para este caixa.</td>`;
-            }
+                <div class="geral-card shadow-sm">
+                    <div class="px-3 py-2 bg-white fw-bold border-bottom small text-uppercase text-muted">
+                        <i class="bi bi-receipt text-primary me-1"></i> Origem das Receitas e Ajustes
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Hospedagens (Suítes)</span>
+                        <span class="fw-semibold">${fmtBRL(info.valor_quartos)}</span>
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Consumo nas Suítes</span>
+                        <span class="fw-semibold">${fmtBRL(info.valor_consumo_suites)}</span>
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Vendas Avulsas</span>
+                        <span class="fw-semibold">${fmtBRL(info.valor_vendas_avulsas)}</span>
+                    </div>
+                    <div class="geral-list-item bg-light">
+                        <strong>Consumo Total</strong>
+                        <strong>${fmtBRL(info.valor_consumo_total)}</strong>
+                    </div>
+                    <div class="geral-list-item text-danger">
+                        <span>Descontos (-)</span>
+                        <strong>- ${fmtBRL(info.descontos)}</strong>
+                    </div>
+                    <div class="geral-list-item text-success">
+                        <span>Acréscimos (+)</span>
+                        <strong>+ ${fmtBRL(info.acrescimos)}</strong>
+                    </div>
+                </div>
+            </div>
 
-            // Preenche a tabela de produtos vendidos
-            if (produtosVendidos[idCaixa] && produtosVendidos[idCaixa].length > 0) {
-                produtosVendidos[idCaixa].forEach(prod => {
-                    const row = tabelaProdutosBody.insertRow();
-                    row.innerHTML = `
-                        <td>${prod.descricao}</td>
-                        <td>${prod.quantidade}</td>
-                        <td>${formatarMoeda(prod.valor_unitario)}</td>
-                        <td class="fw-semibold">${formatarMoeda(prod.valor_total)}</td>
-                        <td><span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">${prod.origem}</span></td>`;
-                });
-            } else {
-                const row = tabelaProdutosBody.insertRow();
-                row.innerHTML = `<td colspan="5" class="text-center text-muted py-3">Nenhum produto vendido neste caixa.</td>`;
-            }
+            <div class="col-12 col-lg-6">
+                <div class="geral-card shadow-sm mb-3">
+                    <div class="px-3 py-2 bg-white fw-bold border-bottom small text-uppercase text-muted">
+                        <i class="bi bi-wallet2 text-success me-1"></i> Entradas por Forma de Pagamento
+                    </div>
+                    <div class="geral-list-item">
+                        <span><i class="bi bi-cash-stack text-success me-2"></i><strong>Dinheiro</strong></span>
+                        <span class="fw-bold text-dark">${fmtBRL(info.dinheiro)}</span>
+                    </div>
+                    <div class="geral-list-item">
+                        <span><i class="bi bi-qr-code text-info me-2"></i><strong>Pix</strong></span>
+                        <span class="fw-bold text-dark">${fmtBRL(info.pix)}</span>
+                    </div>
+                    <div class="geral-list-item bg-light">
+                        <span><i class="bi bi-credit-card-2-front text-primary me-2"></i><strong>Cartão (Total)</strong></span>
+                        <span class="fw-bold text-primary">${fmtBRL(info.cartao_total)}</span>
+                    </div>
+                    <div class="geral-list-item ps-4">
+                        <span class="text-muted">• Crédito</span>
+                        <span class="fw-semibold">${fmtBRL(info.credito)}</span>
+                    </div>
+                    <div class="geral-list-item ps-4">
+                        <span class="text-muted">• Débito</span>
+                        <span class="fw-semibold">${fmtBRL(info.debito)}</span>
+                    </div>
+                </div>
 
-            const locacoesModal = new bootstrap.Modal(document.getElementById('locacoesModal'));
-            locacoesModal.show();
-        }
+                <div class="geral-card shadow-sm">
+                    <div class="px-3 py-2 bg-white fw-bold border-bottom small text-uppercase text-muted">
+                        <i class="bi bi-arrow-left-right text-warning me-1"></i> Outras Movimentações
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Retiradas / Sangrias (-)</span>
+                        <span class="fw-semibold text-danger">- ${fmtBRL(info.retiradas)}</span>
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Despesas Pagas no Caixa (-)</span>
+                        <span class="fw-semibold text-danger">- ${fmtBRL(info.despesas_caixa)}</span>
+                    </div>
+                    <div class="geral-list-item">
+                        <span class="text-muted">Adiantamentos de Funcionários</span>
+                        <span class="fw-semibold text-primary">${fmtBRL(info.adiantamentos)}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
 
-        function alternarVisualizacao(tipo) {
-            const geralEl = document.getElementById('painelGeralContainer');
-            const locEl = document.getElementById('tabelaLocacoesContainer');
-            const prodEl = document.getElementById('tabelaProdutosContainer');
+function exibirLocacoesNoModal(idCaixa) {
+    const info = (estado.dadosGeraisCaixa || {})[idCaixa];
+    const listaLoc = (estado.locacoes || {})[idCaixa] || [];
+    const listaProd = (estado.produtosVendidos || {})[idCaixa] || [];
 
-            const btnGeral = document.getElementById('btnVerGeral');
-            const btnLoc = document.getElementById('btnVerLocacoes');
-            const btnProd = document.getElementById('btnVerProdutos');
+    document.getElementById('modalData').textContent = info
+        ? `${info.data}${info.dia_semana ? ' (' + info.dia_semana + ')' : ''}`
+        : `Caixa`;
 
-            geralEl.classList.add('d-none');
-            locEl.classList.add('d-none');
-            prodEl.classList.add('d-none');
+    document.getElementById('painelGeralContainer').innerHTML = renderizarAbaGeral(info);
 
-            btnGeral.classList.remove('active');
-            btnLoc.classList.remove('active');
-            btnProd.classList.remove('active');
+    const tabelaBody = document.getElementById('modalLocacoesBody');
+    if (listaLoc.length > 0) {
+        tabelaBody.innerHTML = listaLoc.map(l => `
+            <tr>
+                <td class="text-nowrap">${escHtml(dataSemAno(l.horainicio))}</td>
+                <td class="text-nowrap">${l.horafim ? escHtml(dataSemAno(l.horafim)) : '—'}</td>
+                <td class="fw-medium">${escHtml(l.numquarto)}</td>
+                <td class="text-end">${fmtBRL(l.valorquarto)}</td>
+                <td class="text-end">${fmtBRL(l.valorconsumo)}</td>
+                <td class="text-end text-danger">${l.desconto > 0 ? '-' + fmtBRL(l.desconto) : '—'}</td>
+                <td class="text-end text-success">${l.acrescimo > 0 ? '+' + fmtBRL(l.acrescimo) : '—'}</td>
+                <td class="text-end fw-bold">${fmtBRL(l.total)}</td>
+            </tr>`).join('');
+    } else {
+        tabelaBody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Nenhuma locação encontrada neste turno.</td></tr>`;
+    }
 
-            if (tipo === 'geral') {
-                geralEl.classList.remove('d-none');
-                btnGeral.classList.add('active');
-            } else if (tipo === 'locacoes') {
-                locEl.classList.remove('d-none');
-                btnLoc.classList.add('active');
-            } else {
-                prodEl.classList.remove('d-none');
-                btnProd.classList.add('active');
-            }
-        }
-    </script>
-    
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    const tabelaProdBody = document.getElementById('modalProdutosBody');
+    if (listaProd.length > 0) {
+        tabelaProdBody.innerHTML = listaProd.map(p => `
+            <tr>
+                <td class="fw-medium">${escHtml(p.descricao)}</td>
+                <td class="text-center"><span class="badge bg-primary-subtle text-primary rounded-pill">${p.quantidade}</span></td>
+                <td class="text-end">${fmtBRL(p.valor_unitario)}</td>
+                <td class="text-end fw-bold">${fmtBRL(p.valor_total)}</td>
+                <td><span class="badge bg-light text-secondary border">${escHtml(p.origem)}</span></td>
+            </tr>`).join('');
+    } else {
+        tabelaProdBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4">Nenhum produto vendido neste turno.</td></tr>`;
+    }
 
-    <?php include 'menu.php'; ?> 
+    alternarVisualizacao('geral');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('locacoesModal')).show();
+}
+
+function alternarVisualizacao(tipo) {
+    document.getElementById('painelGeralContainer').classList.toggle('d-none', tipo !== 'geral');
+    document.getElementById('tabelaLocacoesContainer').classList.toggle('d-none', tipo !== 'locacoes');
+    document.getElementById('tabelaProdutosContainer').classList.toggle('d-none', tipo !== 'produtos');
+
+    document.getElementById('btnVerGeral').classList.toggle('active', tipo === 'geral');
+    document.getElementById('btnVerLocacoes').classList.toggle('active', tipo === 'locacoes');
+    document.getElementById('btnVerProdutos').classList.toggle('active', tipo === 'produtos');
+}
+
+renderizarListaCaixas();
+</script>
 </body>
 </html>
