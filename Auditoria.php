@@ -538,7 +538,8 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
                     <div class="col-6 col-md-4">
                         <select id="filtroTipo" class="form-select form-select-sm" onchange="renderizarEventos()">
                             <option value="">Todos os tipos</option>
-                            <option value="PORTAO_MANUAL_SEM_LOCACAO">Portão Manual (Quarto Livre)</option>
+                            <option value="PORTAO_MANUAL_SEM_LOCACAO">Portão Manual (Livre / Manutenção)</option>
+                            <option value="QUARTO_MANUTENCAO">Quarto colocado em Manutenção</option>
                             <option value="EXCLUSAO_PRODUTO">Exclusão de Produto</option>
                             <option value="DESCONTO_APLICADO">Desconto Aplicado</option>
                             <option value="CANCELAMENTO_LOCACAO">Cancelamento de Locação</option>
@@ -587,7 +588,8 @@ const fmtBRL = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currenc
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 
 const LABELS_TIPO = {
-    PORTAO_MANUAL_SEM_LOCACAO: 'Portão Manual (Livre)',
+    PORTAO_MANUAL_SEM_LOCACAO: 'Portão (Livre/Manutenção)',
+    QUARTO_MANUTENCAO: 'Colocado em Manutenção',
     EXCLUSAO_PRODUTO: 'Exclusão de Produto',
     DESCONTO_APLICADO: 'Desconto Aplicado',
     ACRESCIMO_APLICADO: 'Acréscimo Aplicado',
