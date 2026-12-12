@@ -13,6 +13,9 @@ function miRelatorioAtivo($pagina_ativa) {
         'FluxoCaixa.php',
         'Dre.php',
         'ExtratoDiario.php',
+        'Auditoria.php',
+        'Estoque.php',
+        'VitrineConfig.php',
         'performance.php',
         'demonstrativo_grafico.php',
         'EvolucaoVendas.php'
@@ -215,6 +218,36 @@ function miRelatorioAtivo($pagina_ativa) {
                     <span>
                         <div class="mi-drop-title">Extrato Diário</div>
                         <div class="mi-drop-desc">Fechamentos por turno de caixa</div>
+                    </span>
+                </a>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('Auditoria.php', $pagina_ativa); ?>" href="Auditoria.php">
+                    <span class="mi-drop-icon" style="background:#fee2e2;color:#b91c1c;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Auditoria &amp; Raio-X</div>
+                        <div class="mi-drop-desc">Eventos críticos e ranking por operador</div>
+                    </span>
+                </a>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('Estoque.php', $pagina_ativa); ?>" href="Estoque.php">
+                    <span class="mi-drop-icon" style="background:#dcfce7;color:#047857;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Estoque &amp; Compras</div>
+                        <div class="mi-drop-desc">Lista de compras, margem e movimentações</div>
+                    </span>
+                </a>
+
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('VitrineConfig.php', $pagina_ativa); ?>" href="VitrineConfig.php">
+                    <span class="mi-drop-icon" style="background:#ffe4e6;color:#e11d48;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Vitrine &amp; Reservas Online</div>
+                        <div class="mi-drop-desc">Site próprio do motel com disponibilidade ao vivo</div>
                     </span>
                 </a>
 

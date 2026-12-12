@@ -178,6 +178,31 @@ $filtroInicial = $_GET['filtro'] ?? 'todos';
         .suite-card.ocupado { background: linear-gradient(155deg, #ef4444 0%, #b91c1c 100%); color: #fff; }
         .suite-card.pernoite { background: linear-gradient(155deg, #c026d3 0%, #86198f 100%); color: #fff; }
         .suite-card.limpeza { background: linear-gradient(155deg, #facc15 0%, #eab308 100%); color: #0f172a; }
+        .suite-card.limpeza.limpeza-atrasada {
+            background: linear-gradient(155deg, #fb923c 0%, #ea580c 100%);
+            color: #fff;
+            border-color: #dc2626;
+            animation: pulseLimpeza 2.2s infinite;
+        }
+        @keyframes pulseLimpeza {
+            0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+            70% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+        }
+        .badge-limpeza-atraso {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-top: 5px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #dc2626;
+            color: #fff;
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+        }
         .suite-card.manutencao { background: linear-gradient(155deg, #64748b 0%, #475569 100%); color: #fff; }
         .suite-card.reservado { background: linear-gradient(155deg, #2563eb 0%, #1d4ed8 100%); color: #fff; }
 
@@ -319,6 +344,17 @@ $filtroInicial = $_GET['filtro'] ?? 'todos';
             <button type="button" class="status-chip" data-filtro="manutencao">Manutenção <span class="chip-cnt" id="cntManutencao">0</span></button>
         </div>
         <div class="small text-muted fw-semibold d-none d-lg-block" id="lblMostrando"></div>
+    </div>
+
+    <!-- Banner de Alerta de Limpeza Atrasada (> 25 min) -->
+    <div id="alertaLimpezaBanner" class="alert alert-warning border-warning-subtle rounded-4 shadow-sm d-none mb-3 py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2" style="background:#fff7ed;border-color:#fdba74 !important;color:#9a3412;">
+        <div class="d-flex align-items-center gap-2 small fw-semibold">
+            <i class="bi bi-exclamation-triangle-fill text-danger fs-5"></i>
+            <span id="alertaLimpezaTexto"></span>
+        </div>
+        <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-semibold" onclick="filtroAtual='limpeza'; renderizarQuartos();">
+            Ver Limpeza
+        </button>
     </div>
 
     <!-- Grid de Quartos (Renderizado dinamicamente + atualizado via AJAX) -->
@@ -465,12 +501,32 @@ function renderizarQuartos() {
         return;
     }
 
+    const LIMITE_LIMPEZA_MIN = 25;
+    const atrasadasLimpeza = lista
+        .filter(q => q.grupo === 'limpeza' && q.ts > 0 && Math.floor((agoraTs - q.ts) / 60) >= LIMITE_LIMPEZA_MIN)
+        .map(q => ({ num: q.num, min: Math.floor((agoraTs - q.ts) / 60) }));
+
+    const bannerLimpeza = document.getElementById('alertaLimpezaBanner');
+    if (atrasadasLimpeza.length > 0) {
+        const resumoStr = atrasadasLimpeza.map(x => `Suíte ${x.num} (${x.min} min)`).join(', ');
+        document.getElementById('alertaLimpezaTexto').textContent =
+            `${atrasadasLimpeza.length} suíte(s) em limpeza há mais de ${LIMITE_LIMPEZA_MIN} min: ${resumoStr}`;
+        bannerLimpeza.classList.remove('d-none');
+    } else {
+        bannerLimpeza.classList.add('d-none');
+    }
+
     grid.innerHTML = filtrados.map(q => {
         const tempo = formatarTempoDecorrido(q.ts, agoraTs);
+        const minDecorridos = q.ts > 0 ? Math.max(0, Math.floor((agoraTs - q.ts) / 60)) : 0;
+        const limpezaAtrasada = (q.grupo === 'limpeza' && minDecorridos >= LIMITE_LIMPEZA_MIN);
+        const badgeAtrasoHtml = limpezaAtrasada
+            ? `<div class="badge-limpeza-atraso"><i class="bi bi-exclamation-triangle-fill"></i>Atrasada ${minDecorridos}m</div>`
+            : '';
         const clickCard = (CARGO !== 'comum') ? `onclick="carregarDadosQuarto(${q.num})"` : `onclick="abrirMenuAcoes(${q.num})"`;
         return `
             <div class="col">
-                <div class="suite-card ${q.grupo}" ${clickCard}>
+                <div class="suite-card ${q.grupo} ${limpezaAtrasada ? 'limpeza-atrasada' : ''}" ${clickCard}>
                     <div class="suite-head">
                         <span class="suite-num">${q.num}</span>
                         <span class="suite-tipo" title="${escHtml(q.tipo)}">${escHtml(q.tipo)}</span>
@@ -481,6 +537,7 @@ function renderizarQuartos() {
                             <span>${labelStatus(q.grupo)}</span>
                         </div>
                         <div class="suite-tempo">${tempo ? `${tempo} • ${escHtml(q.hora)}` : escHtml(q.hora)}</div>
+                        ${badgeAtrasoHtml}
                     </div>
                     <div class="suite-foot">
                         <button type="button" class="btn-suite-acao" onclick="event.stopPropagation(); abrirMenuAcoes(${q.num});">
