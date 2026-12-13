@@ -33,6 +33,28 @@ $paginaAtual = basename($_SERVER['PHP_SELF']);
 verificarCookie($conexao, $paginaAtual);
 
 function carregarListaQuartos($conexao) {
+    // Carrega reservas próximas/ativas por quarto para alertar antes de liberar
+    $reservasPorQuarto = [];
+    $resRes = @mysqli_query($conexao, "
+        SELECT CAST(numero_quarto AS UNSIGNED) AS nq, data_entrada, horario_entrada, valor_pago, observacao
+        FROM reservas
+        WHERE TIMESTAMP(data_entrada, horario_entrada) >= DATE_SUB(NOW(), INTERVAL 2 HOUR)
+        ORDER BY data_entrada ASC, horario_entrada ASC
+    ");
+    if ($resRes) {
+        while ($rr = mysqli_fetch_assoc($resRes)) {
+            $nq = (int)$rr['nq'];
+            if (!isset($reservasPorQuarto[$nq])) {
+                $reservasPorQuarto[$nq] = [
+                    'data' => !empty($rr['data_entrada']) ? date('d/m/Y', strtotime($rr['data_entrada'])) : '',
+                    'hora' => substr((string)($rr['horario_entrada'] ?? ''), 0, 5),
+                    'valor_pago' => $rr['valor_pago'] ?? '',
+                    'obs' => $rr['observacao'] ?? ''
+                ];
+            }
+        }
+    }
+
     $quartos = [];
     $sql = "
         SELECT s.numeroquarto, s.atualquarto, s.horastatus,
@@ -54,13 +76,15 @@ function carregarListaQuartos($conexao) {
                 'ocupado-pernoite' => 'pernoite',
                 default => 'ocupado',
             };
+            $numInt = (int)$row['numeroquarto'];
             $quartos[] = [
-                'num' => (int)$row['numeroquarto'],
+                'num' => $numInt,
                 'tipo' => $row['tipoquarto'],
                 'status' => $statusRaw,
                 'grupo' => $grupo,
                 'ts' => $ts,
-                'hora' => $ts ? date('d/m H:i', $ts) : '—'
+                'hora' => $ts ? date('d/m H:i', $ts) : '—',
+                'reserva' => $reservasPorQuarto[$numInt] ?? null
             ];
         }
     }
@@ -597,12 +621,31 @@ function abrirMenuAcoes(numQuarto) {
     const container = document.getElementById('opcoesContainer');
     container.innerHTML = '';
 
+    // Aviso proeminente quando a suíte está reservada ou possui reserva agendada
+    if (q.status === 'reservado' || q.reserva) {
+        const boxWarn = document.createElement('div');
+        boxWarn.className = 'alert alert-warning border-warning-subtle rounded-3 p-2 small mb-2 text-start';
+        const det = q.reserva
+            ? `${escHtml(q.reserva.data)} às ${escHtml(q.reserva.hora)}${q.reserva.valor_pago ? ' • Pago: R$ ' + escHtml(q.reserva.valor_pago) : ''}${q.reserva.obs ? '<br>' + escHtml(q.reserva.obs) : ''}`
+            : 'Este quarto está marcado como RESERVADO.';
+        boxWarn.innerHTML = `<div class="fw-bold text-danger mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Suíte com Reserva Ativa!</div><div>${det}</div>`;
+        container.appendChild(boxWarn);
+    }
+
     function addBtn(texto, icone, acao, btnClass) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = `btn modal-action-btn ${btnClass}`;
         b.innerHTML = `<i class="bi ${icone}"></i> ${texto}`;
         b.onclick = () => {
+            if ((acao === 'disponibilizar' || acao === 'manutencao') && (q.status === 'reservado' || q.reserva)) {
+                const resumoRes = q.reserva
+                    ? `\nReserva: ${q.reserva.data} às ${q.reserva.hora}` + (q.reserva.obs ? `\nObs: ${q.reserva.obs}` : '')
+                    : '';
+                if (!confirm(`ATENÇÃO: A Suíte ${q.num} possui uma RESERVA ativa!${resumoRes}\n\nTem certeza que deseja continuar e executar "${texto}"?`)) {
+                    return;
+                }
+            }
             if (modalAcoes) modalAcoes.hide();
             enviarComando(acao, q.num, `"${texto}" enviado para a Suíte ${q.num}!`);
         };

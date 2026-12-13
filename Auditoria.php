@@ -540,6 +540,7 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
                             <option value="">Todos os tipos</option>
                             <option value="PORTAO_MANUAL_SEM_LOCACAO">Portão Manual (Livre / Manutenção)</option>
                             <option value="QUARTO_MANUTENCAO">Quarto colocado em Manutenção</option>
+                            <option value="LIBERACAO_QUARTO_RESERVADO">Liberação de Quarto Reservado</option>
                             <option value="EXCLUSAO_PRODUTO">Exclusão de Produto</option>
                             <option value="DESCONTO_APLICADO">Desconto Aplicado</option>
                             <option value="CANCELAMENTO_LOCACAO">Cancelamento de Locação</option>
@@ -590,6 +591,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'
 const LABELS_TIPO = {
     PORTAO_MANUAL_SEM_LOCACAO: 'Portão (Livre/Manutenção)',
     QUARTO_MANUTENCAO: 'Colocado em Manutenção',
+    LIBERACAO_QUARTO_RESERVADO: 'Liberação de Reservado',
     EXCLUSAO_PRODUTO: 'Exclusão de Produto',
     DESCONTO_APLICADO: 'Desconto Aplicado',
     ACRESCIMO_APLICADO: 'Acréscimo Aplicado',

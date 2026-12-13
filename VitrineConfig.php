@@ -1,67 +1,22 @@
 <?php
 date_default_timezone_set('America/Sao_Paulo');
 include 'verificar_acesso.php';
+require_once __DIR__ . '/vitrine_helper.php';
 
 if (!isset($_COOKIE["usuario_filial"])) {
     header("Location: index.php");
     exit();
 }
 
-$filial = $_COOKIE["usuario_filial"];
-switch ($filial) {
-    case "abelardo": include 'conexaoAbelardo.php'; break;
-    case "toledo": include 'conexao2.php'; break;
-    case "xanxere": include 'conexaoXanxere.php'; break;
-    case "venus": include 'conexaoVenus.php'; break;
-    default: die("Filial inválida.");
+$filial = strtolower(trim($_COOKIE["usuario_filial"]));
+$conexao = vitrineConectarFilial($filial);
+if (!$conexao || $conexao->connect_error) {
+    die("Erro ao conectar ao banco da filial.");
 }
 
-$conexao = conectarAoBanco();
 verificarCookie($conexao, basename($_SERVER['PHP_SELF']));
 verificarCargoUsuario(['admin']);
-
-// Garante tabelas da Vitrine
-@$conexao->query("
-    CREATE TABLE IF NOT EXISTS vitrine_config (
-        id INT NOT NULL PRIMARY KEY DEFAULT 1,
-        nome_exibicao VARCHAR(120) DEFAULT NULL,
-        slogan VARCHAR(220) DEFAULT 'Conforto, discrição e privacidade 24 horas',
-        whatsapp VARCHAR(30) DEFAULT '',
-        endereco VARCHAR(255) DEFAULT '',
-        maps_url VARCHAR(400) DEFAULT '',
-        capa_url VARCHAR(400) DEFAULT '',
-        cor_destaque VARCHAR(20) DEFAULT '#e11d48',
-        tempo_reserva_min INT DEFAULT 30,
-        reservas_ativas TINYINT(1) DEFAULT 1,
-        atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB
-");
-@$conexao->query("
-    CREATE TABLE IF NOT EXISTS vitrine_categorias (
-        tipoquarto VARCHAR(80) NOT NULL PRIMARY KEY,
-        titulo_exibicao VARCHAR(120) DEFAULT NULL,
-        descricao TEXT DEFAULT NULL,
-        comodidades TEXT DEFAULT NULL,
-        fotos_json TEXT DEFAULT NULL,
-        ordem INT DEFAULT 0,
-        visivel TINYINT(1) DEFAULT 1
-    ) ENGINE=InnoDB
-");
-@$conexao->query("
-    CREATE TABLE IF NOT EXISTS vitrine_reservas (
-        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        codigo VARCHAR(20) NOT NULL,
-        tipoquarto VARCHAR(80) NOT NULL,
-        numero_quarto INT NOT NULL,
-        periodo VARCHAR(80) DEFAULT NULL,
-        valor_estimado DECIMAL(10,2) DEFAULT 0.00,
-        cliente_nome VARCHAR(100) DEFAULT NULL,
-        cliente_telefone VARCHAR(30) DEFAULT NULL,
-        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        expira_em DATETIME NOT NULL,
-        status VARCHAR(20) DEFAULT 'ativa'
-    ) ENGINE=InnoDB
-");
+vitrineGarantirTabelas($conexao);
 
 // Salvar via AJAX POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
@@ -90,6 +45,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
         $ok = $stmt->execute();
         $stmt->close();
         echo json_encode(['ok' => $ok]);
+        $conexao->close();
+        exit;
+    }
+
+    if ($acao === 'salvar_pix') {
+        $gw = in_array($body['pix_gateway'] ?? '', ['nenhum', 'mercadopago', 'ton_stone'], true) ? $body['pix_gateway'] : 'nenhum';
+        $modo = in_array($body['pix_modo_cobranca'] ?? '', ['integral', 'sinal_fixo', 'sinal_percentual'], true) ? $body['pix_modo_cobranca'] : 'integral';
+        $sinal = (float)str_replace(',', '.', (string)($body['pix_valor_sinal'] ?? '0'));
+        $mpToken = trim((string)($body['mp_access_token'] ?? ''));
+        $tonProv = in_array($body['ton_provedor'] ?? '', ['pagarme_v5', 'stone_openbank'], true) ? $body['ton_provedor'] : 'pagarme_v5';
+        $tonToken = trim((string)($body['ton_api_token'] ?? ''));
+        $tonAcc = trim((string)($body['ton_account_id'] ?? ''));
+        $tonChave = trim((string)($body['ton_chave_pix'] ?? ''));
+        $secret = trim((string)($body['webhook_secret'] ?? ''));
+
+        // Mantém tokens existentes caso o usuário deixe o campo mascarado
+        $atual = vitrineCarregarConfig($conexao, $filial);
+        if ($mpToken === '********') $mpToken = $atual['mp_access_token'];
+        if ($tonToken === '********') $tonToken = $atual['ton_api_token'];
+        if ($secret === '') $secret = $atual['webhook_secret'];
+
+        $stmt = $conexao->prepare("
+            INSERT INTO vitrine_config (id, pix_gateway, pix_modo_cobranca, pix_valor_sinal, mp_access_token, ton_provedor, ton_api_token, ton_account_id, ton_chave_pix, webhook_secret)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                pix_gateway=VALUES(pix_gateway), pix_modo_cobranca=VALUES(pix_modo_cobranca),
+                pix_valor_sinal=VALUES(pix_valor_sinal), mp_access_token=VALUES(mp_access_token),
+                ton_provedor=VALUES(ton_provedor), ton_api_token=VALUES(ton_api_token),
+                ton_account_id=VALUES(ton_account_id), ton_chave_pix=VALUES(ton_chave_pix),
+                webhook_secret=VALUES(webhook_secret)
+        ");
+        $stmt->bind_param("ssdssssss", $gw, $modo, $sinal, $mpToken, $tonProv, $tonToken, $tonAcc, $tonChave, $secret);
+        $ok = $stmt->execute();
+        $stmt->close();
+
+        $novaUrl = vitrineUrlWebhook($filial, $gw === 'nenhum' ? 'mercadopago' : $gw, $secret);
+        echo json_encode(['ok' => $ok, 'webhook_url' => $novaUrl]);
         $conexao->close();
         exit;
     }
@@ -125,19 +117,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
     exit;
 }
 
-// Carrega configuração atual
-$cfg = [
-    'nome_exibicao' => 'Motel ' . ucfirst($filial),
-    'slogan' => 'Conforto, discrição e privacidade 24 horas',
-    'whatsapp' => '', 'endereco' => '', 'maps_url' => '',
-    'cor_destaque' => '#e11d48', 'tempo_reserva_min' => 30, 'reservas_ativas' => 1
-];
-$resCfg = @$conexao->query("SELECT * FROM vitrine_config WHERE id = 1 LIMIT 1");
-if ($resCfg && $rowCfg = $resCfg->fetch_assoc()) {
-    $cfg = array_merge($cfg, $rowCfg);
-}
+$cfg = vitrineCarregarConfig($conexao, $filial);
 
-// Categorias existentes na tabela quartos + dados da vitrine
 $metaMap = [];
 $resMeta = @$conexao->query("SELECT * FROM vitrine_categorias");
 if ($resMeta) {
@@ -180,6 +161,8 @@ $conexao->close();
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 $host = $_SERVER['HTTP_HOST'] ?? 'motelinteligente.com';
 $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($filial);
+$webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
+$webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -217,11 +200,11 @@ $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($fil
                 </div>
                 <div>
                     <h5 class="mb-0 fw-bold">Vitrine Online &amp; Reservas Próprias</h5>
-                    <div class="small text-white-50">Página pública de vendas do motel (sem comissão!) • Filial <strong class="text-white text-uppercase"><?= htmlspecialchars($filial) ?></strong></div>
+                    <div class="small text-white-50">Agendamento com checagem de conflitos + PIX automático • Filial <strong class="text-white text-uppercase"><?= htmlspecialchars($filial) ?></strong></div>
                 </div>
             </div>
             <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" onclick="copiarLink()">
+                <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" onclick="copiarTexto(LINK_PUBLICO, 'Link da vitrine copiado!')">
                     <i class="bi bi-link-45deg me-1"></i> Copiar Link Público
                 </button>
                 <a href="vitrine.php?filial=<?= urlencode($filial) ?>" target="_blank" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">
@@ -231,7 +214,7 @@ $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($fil
         </div>
     </div>
 
-    <!-- Identidade e Configurações da Vitrine -->
+    <!-- Bloco 1: Identidade da Vitrine -->
     <div class="panel-card mb-3">
         <h6 class="fw-bold mb-3"><i class="bi bi-sliders text-primary me-1"></i> Identidade da Vitrine Pública</h6>
         <form id="formConfigVitrine" class="row g-3">
@@ -271,21 +254,120 @@ $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($fil
             </div>
             <div class="col-12 col-md-3 d-flex align-items-end justify-content-md-end">
                 <button type="submit" class="btn btn-sm btn-primary rounded-pill px-4 fw-semibold w-100">
-                    <i class="bi bi-check-lg me-1"></i> Salvar Vitrine
+                    <i class="bi bi-check-lg me-1"></i> Salvar Identidade
                 </button>
             </div>
         </form>
     </div>
 
-    <!-- Categorias de Suítes -->
+    <!-- Bloco 2: Pagamento PIX + Webhook (Mercado Pago e Ton / Stone) -->
     <div class="panel-card mb-3">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
-                <h6 class="fw-bold mb-0"><i class="bi bi-images text-primary me-1"></i> Fotos, Descrições e Itens por Categoria</h6>
-                <div class="small text-muted">Os preços e disponibilidade são puxados automaticamente do seu ERP em tempo real</div>
+                <h6 class="fw-bold mb-0"><i class="bi bi-qr-code-scan text-success me-1"></i> Pagamento PIX &amp; Webhook das Reservas</h6>
+                <div class="small text-muted">Exija PIX na reserva com verificação automática via Webhook (Mercado Pago ou Ton / Stone / Pagar.me)</div>
             </div>
         </div>
 
+        <form id="formPixVitrine" class="row g-3">
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold text-muted mb-1">Gateway PIX</label>
+                <select id="pixGateway" class="form-select form-select-sm fw-semibold" onchange="alternarCamposPix()">
+                    <option value="nenhum" <?= $cfg['pix_gateway'] === 'nenhum' ? 'selected' : '' ?>>Desativado (Paga na portaria)</option>
+                    <option value="mercadopago" <?= $cfg['pix_gateway'] === 'mercadopago' ? 'selected' : '' ?>>Mercado Pago (PIX Automático)</option>
+                    <option value="ton_stone" <?= $cfg['pix_gateway'] === 'ton_stone' ? 'selected' : '' ?>>Ton / Stone / Pagar.me (PIX Automático)</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label small fw-semibold text-muted mb-1">Valor Cobrado no PIX</label>
+                <select id="pixModo" class="form-select form-select-sm" onchange="alternarCamposPix()">
+                    <option value="integral" <?= $cfg['pix_modo_cobranca'] === 'integral' ? 'selected' : '' ?>>Valor integral do período (100%)</option>
+                    <option value="sinal_fixo" <?= $cfg['pix_modo_cobranca'] === 'sinal_fixo' ? 'selected' : '' ?>>Sinal fixo (R$)</option>
+                    <option value="sinal_percentual" <?= $cfg['pix_modo_cobranca'] === 'sinal_percentual' ? 'selected' : '' ?>>Sinal percentual (%)</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4" id="wrapSinalValor">
+                <label class="form-label small fw-semibold text-muted mb-1" id="lblSinalValor">Valor do Sinal (R$ ou %)</label>
+                <input type="text" id="pixSinal" class="form-control form-control-sm" value="<?= number_format((float)$cfg['pix_valor_sinal'], 2, ',', '') ?>">
+            </div>
+
+            <!-- Campos Mercado Pago -->
+            <div class="col-12 <?= $cfg['pix_gateway'] === 'mercadopago' ? '' : 'd-none' ?>" id="boxMercadoPago">
+                <div class="p-3 rounded-4 bg-light border">
+                    <div class="fw-bold small text-primary mb-2"><i class="bi bi-wallet2 me-1"></i>Credenciais Mercado Pago</div>
+                    <div class="row g-2">
+                        <div class="col-12 col-md-7">
+                            <label class="small text-muted fw-semibold">Access Token de Produção (APP_USR-...)</label>
+                            <input type="password" id="mpToken" class="form-control form-control-sm" placeholder="APP_USR-..." value="<?= !empty($cfg['mp_access_token']) ? '********' : '' ?>">
+                        </div>
+                        <div class="col-12 col-md-5">
+                            <label class="small text-muted fw-semibold">Chave Secreta do Webhook (editável)</label>
+                            <input type="text" id="whSecretMp" class="form-control form-control-sm font-monospace" value="<?= htmlspecialchars($cfg['webhook_secret']) ?>">
+                        </div>
+                        <div class="col-12">
+                            <label class="small text-muted fw-semibold">URL do Webhook (enviada automaticamente em cada cobrança, mas você também pode cadastrar no painel MP)</label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" id="urlWhMp" class="form-control font-monospace bg-white" readonly value="<?= htmlspecialchars($webhookMp) ?>">
+                                <button type="button" class="btn btn-outline-primary" onclick="copiarTexto(document.getElementById('urlWhMp').value, 'URL Webhook Mercado Pago copiada!')">Copiar</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Campos Ton / Stone / Pagar.me -->
+            <div class="col-12 <?= $cfg['pix_gateway'] === 'ton_stone' ? '' : 'd-none' ?>" id="boxTonStone">
+                <div class="p-3 rounded-4 bg-light border">
+                    <div class="fw-bold small text-success mb-2"><i class="bi bi-bank me-1"></i>Credenciais Ton / Stone / Pagar.me</div>
+                    <div class="row g-2">
+                        <div class="col-12 col-md-4">
+                            <label class="small text-muted fw-semibold">Tipo de Conta / API</label>
+                            <select id="tonProvedor" class="form-select form-select-sm" onchange="alternarCamposPix()">
+                                <option value="pagarme_v5" <?= $cfg['ton_provedor'] === 'pagarme_v5' ? 'selected' : '' ?>>Pagar.me / Stone API v5 (Chave sk_...)</option>
+                                <option value="stone_openbank" <?= $cfg['ton_provedor'] === 'stone_openbank' ? 'selected' : '' ?>>Stone / Ton OpenBank PIX (Bearer + Chave PIX)</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-8">
+                            <label class="small text-muted fw-semibold">Secret Key (`sk_...`) ou Bearer Token</label>
+                            <input type="password" id="tonToken" class="form-control form-control-sm" placeholder="sk_live_... ou Bearer Token" value="<?= !empty($cfg['ton_api_token']) ? '********' : '' ?>">
+                        </div>
+                        <div class="col-12 col-md-4 ton-openbank-only <?= $cfg['ton_provedor'] === 'stone_openbank' ? '' : 'd-none' ?>">
+                            <label class="small text-muted fw-semibold">Account ID (x-stone-account-id)</label>
+                            <input type="text" id="tonAccountId" class="form-control form-control-sm" value="<?= htmlspecialchars($cfg['ton_account_id']) ?>">
+                        </div>
+                        <div class="col-12 col-md-4 ton-openbank-only <?= $cfg['ton_provedor'] === 'stone_openbank' ? '' : 'd-none' ?>">
+                            <label class="small text-muted fw-semibold">Chave PIX da Conta</label>
+                            <input type="text" id="tonChavePix" class="form-control form-control-sm" placeholder="CNPJ, e-mail ou chave aleatória" value="<?= htmlspecialchars($cfg['ton_chave_pix']) ?>">
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="small text-muted fw-semibold">Chave Secreta do Webhook (editável)</label>
+                            <input type="text" id="whSecretTon" class="form-control form-control-sm font-monospace" value="<?= htmlspecialchars($cfg['webhook_secret']) ?>">
+                        </div>
+                        <div class="col-12">
+                            <label class="small text-muted fw-semibold">URL do Webhook para cadastrar no painel Ton / Stone / Pagar.me (eventos: <code>order.paid</code> / <code>charge.paid</code>)</label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" id="urlWhTon" class="form-control font-monospace bg-white" readonly value="<?= htmlspecialchars($webhookTon) ?>">
+                                <button type="button" class="btn btn-outline-success" onclick="copiarTexto(document.getElementById('urlWhTon').value, 'URL Webhook Ton/Stone copiada!')">Copiar</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 text-end">
+                <button type="submit" class="btn btn-sm btn-success rounded-pill px-4 fw-semibold">
+                    <i class="bi bi-shield-lock me-1"></i> Salvar Configuração PIX &amp; Webhook
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Bloco 3: Categorias de Suítes -->
+    <div class="panel-card mb-3">
+        <div class="mb-3">
+            <h6 class="fw-bold mb-0"><i class="bi bi-images text-primary me-1"></i> Fotos, Descrições e Itens por Categoria</h6>
+            <div class="small text-muted">Os preços e disponibilidade são puxados automaticamente do seu ERP em tempo real</div>
+        </div>
         <div class="row g-3">
             <?php foreach ($categorias as $idx => $c): ?>
             <div class="col-12 col-lg-6">
@@ -312,7 +394,7 @@ $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($fil
                         </div>
                         <div class="col-12">
                             <label class="small text-muted fw-semibold">Descrição Comercial</label>
-                            <textarea class="form-control form-control-sm" rows="2" id="catDesc_<?= $idx ?>" placeholder="Ex: Suíte luxuosa com hidromassagem, iluminação LED e garagem privativa..."><?= htmlspecialchars($c['descricao']) ?></textarea>
+                            <textarea class="form-control form-control-sm" rows="2" id="catDesc_<?= $idx ?>"><?= htmlspecialchars($c['descricao']) ?></textarea>
                         </div>
                         <div class="col-12">
                             <label class="small text-muted fw-semibold">Itens / Comodidades (separados por vírgula)</label>
@@ -330,7 +412,7 @@ $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($fil
         </div>
     </div>
 
-    <!-- Últimas Reservas Online -->
+    <!-- Bloco 4: Últimas Reservas Online -->
     <div class="panel-card">
         <h6 class="fw-bold mb-3"><i class="bi bi-bookmark-check-fill text-success me-1"></i> Últimas Reservas Recebidas pela Vitrine</h6>
         <div class="table-responsive">
@@ -338,24 +420,35 @@ $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($fil
                 <thead class="table-light">
                     <tr>
                         <th>Código</th>
-                        <th>Data/Hora</th>
+                        <th>Entrada Agendada</th>
                         <th>Categoria (Suíte)</th>
                         <th>Período</th>
+                        <th>PIX / Status</th>
                         <th>Cliente / WhatsApp</th>
-                        <th>Expira</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($reservas)): ?>
                         <tr><td colspan="6" class="text-center text-muted py-3">Nenhuma reserva recebida pela vitrine ainda.</td></tr>
-                    <?php else: foreach ($reservas as $r): ?>
+                    <?php else: foreach ($reservas as $r):
+                        $pixSt = $r['pix_status'] ?? 'nao_exigido';
+                        $badgePix = match ($pixSt) {
+                            'approved' => '<span class="badge bg-success">PIX Pago R$ ' . number_format((float)$r['valor_pix'], 2, ',', '.') . '</span>',
+                            'pending' => '<span class="badge bg-warning text-dark">Aguardando PIX</span>',
+                            'expired', 'cancelled' => '<span class="badge bg-secondary">Expirada</span>',
+                            default => '<span class="badge bg-primary-subtle text-primary">Sem PIX</span>',
+                        };
+                        $entradaFmt = !empty($r['data_hora_entrada'])
+                            ? date('d/m/Y H:i', strtotime($r['data_hora_entrada']))
+                            : date('d/m H:i', strtotime($r['criado_em']));
+                    ?>
                         <tr>
-                            <td><span class="badge bg-success-subtle text-success font-monospace"><?= htmlspecialchars($r['codigo']) ?></span></td>
-                            <td class="small text-muted"><?= date('d/m H:i', strtotime($r['criado_em'])) ?></td>
-                            <td class="fw-semibold"><?= htmlspecialchars($r['tipoquarto']) ?> <span class="badge bg-light text-dark border">Suíte <?= (int)$r['numero_quarto'] ?></span></td>
+                            <td><span class="badge bg-dark font-monospace"><?= htmlspecialchars($r['codigo']) ?></span></td>
+                            <td class="small fw-semibold"><?= $entradaFmt ?></td>
+                            <td><?= htmlspecialchars($r['tipoquarto']) ?> <span class="badge bg-light text-dark border">Suíte <?= (int)$r['numero_quarto'] ?></span></td>
                             <td class="small"><?= htmlspecialchars($r['periodo']) ?> (R$ <?= number_format((float)$r['valor_estimado'], 2, ',', '.') ?>)</td>
+                            <td><?= $badgePix ?></td>
                             <td class="small"><?= htmlspecialchars(trim(($r['cliente_nome'] ?: 'Anônimo') . ' • ' . $r['cliente_telefone'])) ?></td>
-                            <td class="small text-muted"><?= date('H:i', strtotime($r['expira_em'])) ?></td>
                         </tr>
                     <?php endforeach; endif; ?>
                 </tbody>
@@ -376,13 +469,22 @@ function toast(msg, ok = true) {
     el.className = `alert alert-${ok ? 'dark' : 'danger'} shadow-lg border-0 rounded-pill px-4 py-2 small fw-semibold`;
     el.innerHTML = `<i class="bi bi-${ok ? 'check-circle-fill text-success' : 'exclamation-triangle-fill'} me-2"></i>${msg}`;
     z.appendChild(el);
-    setTimeout(() => el.remove(), 3200);
+    setTimeout(() => el.remove(), 3400);
 }
 
-function copiarLink() {
-    navigator.clipboard.writeText(LINK_PUBLICO)
-        .then(() => toast('Link público copiado! Coloque na bio do Instagram e Google Maps.'))
-        .catch(() => prompt('Copie o link:', LINK_PUBLICO));
+function copiarTexto(txt, msg) {
+    navigator.clipboard.writeText(txt).then(() => toast(msg)).catch(() => prompt('Copie:', txt));
+}
+
+function alternarCamposPix() {
+    const gw = document.getElementById('pixGateway').value;
+    const modo = document.getElementById('pixModo').value;
+    const tonProv = document.getElementById('tonProvedor').value;
+    document.getElementById('boxMercadoPago').classList.toggle('d-none', gw !== 'mercadopago');
+    document.getElementById('boxTonStone').classList.toggle('d-none', gw !== 'ton_stone');
+    document.getElementById('wrapSinalValor').classList.toggle('d-none', gw === 'nenhum' || modo === 'integral');
+    document.getElementById('lblSinalValor').textContent = modo === 'sinal_percentual' ? 'Percentual do Sinal (%)' : 'Valor do Sinal Fixo (R$)';
+    document.querySelectorAll('.ton-openbank-only').forEach(el => el.classList.toggle('d-none', tonProv !== 'stone_openbank'));
 }
 
 document.getElementById('formConfigVitrine').addEventListener('submit', async (e) => {
@@ -402,7 +504,38 @@ document.getElementById('formConfigVitrine').addEventListener('submit', async (e
             reservas_ativas: document.getElementById('cfgAtivas').checked
         })
     }).then(r => r.json());
-    toast(resp.ok ? 'Configurações da Vitrine salvas!' : 'Erro ao salvar.', resp.ok);
+    toast(resp.ok ? 'Identidade da Vitrine salva!' : 'Erro ao salvar.', resp.ok);
+});
+
+document.getElementById('formPixVitrine').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const gw = document.getElementById('pixGateway').value;
+    const secret = gw === 'ton_stone'
+        ? document.getElementById('whSecretTon').value
+        : document.getElementById('whSecretMp').value;
+
+    const resp = await fetch('VitrineConfig.php?ajax=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            acao: 'salvar_pix',
+            pix_gateway: gw,
+            pix_modo_cobranca: document.getElementById('pixModo').value,
+            pix_valor_sinal: document.getElementById('pixSinal').value,
+            mp_access_token: document.getElementById('mpToken').value,
+            ton_provedor: document.getElementById('tonProvedor').value,
+            ton_api_token: document.getElementById('tonToken').value,
+            ton_account_id: document.getElementById('tonAccountId').value,
+            ton_chave_pix: document.getElementById('tonChavePix').value,
+            webhook_secret: secret
+        })
+    }).then(r => r.json());
+
+    if (resp.ok && resp.webhook_url) {
+        if (gw === 'mercadopago') document.getElementById('urlWhMp').value = resp.webhook_url;
+        if (gw === 'ton_stone') document.getElementById('urlWhTon').value = resp.webhook_url;
+    }
+    toast(resp.ok ? 'Configuração PIX & Webhook salva!' : 'Erro ao salvar PIX.', resp.ok);
 });
 
 async function salvarCategoria(idx, tipoquarto) {
@@ -420,8 +553,10 @@ async function salvarCategoria(idx, tipoquarto) {
             visivel: document.getElementById('catVis_' + idx).checked
         })
     }).then(r => r.json());
-    toast(resp.ok ? `Categoria "${tipoquarto}" atualizada na vitrine!` : 'Erro ao salvar categoria.', resp.ok);
+    toast(resp.ok ? `Categoria "${tipoquarto}" atualizada!` : 'Erro ao salvar categoria.', resp.ok);
 }
+
+alternarCamposPix();
 </script>
 </body>
 </html>
