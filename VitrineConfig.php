@@ -91,20 +91,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
         $titulo = trim((string)($body['titulo_exibicao'] ?? ''));
         $desc = trim((string)($body['descricao'] ?? ''));
         $comod = trim((string)($body['comodidades'] ?? ''));
-        $foto = trim((string)($body['foto_url'] ?? ''));
-        $fotosJson = $foto !== '' ? json_encode([$foto], JSON_UNESCAPED_SLASHES) : json_encode([]);
         $ordem = (int)($body['ordem'] ?? 0);
         $visivel = !empty($body['visivel']) ? 1 : 0;
 
         $stmt = $conexao->prepare("
-            INSERT INTO vitrine_categorias (tipoquarto, titulo_exibicao, descricao, comodidades, fotos_json, ordem, visivel)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO vitrine_categorias (tipoquarto, titulo_exibicao, descricao, comodidades, ordem, visivel)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 titulo_exibicao=VALUES(titulo_exibicao), descricao=VALUES(descricao),
-                comodidades=VALUES(comodidades), fotos_json=VALUES(fotos_json),
-                ordem=VALUES(ordem), visivel=VALUES(visivel)
+                comodidades=VALUES(comodidades), ordem=VALUES(ordem), visivel=VALUES(visivel)
         ");
-        $stmt->bind_param("sssssii", $tipo, $titulo, $desc, $comod, $fotosJson, $ordem, $visivel);
+        $stmt->bind_param("ssssii", $tipo, $titulo, $desc, $comod, $ordem, $visivel);
         $ok = $stmt->execute();
         $stmt->close();
         echo json_encode(['ok' => $ok]);
@@ -132,10 +129,10 @@ if ($resTipos) {
     while ($t = $resTipos->fetch_assoc()) {
         $tipo = $t['tipo'];
         $m = $metaMap[strtolower(trim($tipo))] ?? null;
-        $foto = '';
+        $fotos = [];
         if ($m && !empty($m['fotos_json'])) {
             $arr = json_decode($m['fotos_json'], true);
-            if (is_array($arr) && !empty($arr[0])) $foto = $arr[0];
+            if (is_array($arr)) $fotos = array_values(array_filter($arr));
         }
         $categorias[] = [
             'tipoquarto' => $tipo,
@@ -143,7 +140,7 @@ if ($resTipos) {
             'titulo_exibicao' => ($m && !empty($m['titulo_exibicao'])) ? $m['titulo_exibicao'] : ('Suíte ' . ucfirst($tipo)),
             'descricao' => ($m && !empty($m['descricao'])) ? $m['descricao'] : '',
             'comodidades' => ($m && !empty($m['comodidades'])) ? $m['comodidades'] : 'Garagem Privativa, Ar-Condicionado, Wi-Fi Grátis, Smart TV',
-            'foto_url' => $foto,
+            'fotos' => $fotos,
             'ordem' => $m ? (int)$m['ordem'] : ($i + 1),
             'visivel' => $m ? (int)$m['visivel'] : 1
         ];
@@ -389,8 +386,18 @@ $webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
                             <input type="number" class="form-control form-control-sm" id="catOrd_<?= $idx ?>" value="<?= (int)$c['ordem'] ?>">
                         </div>
                         <div class="col-12">
-                            <label class="small text-muted fw-semibold">URL da Foto de Capa</label>
-                            <input type="url" class="form-control form-control-sm" id="catFoto_<?= $idx ?>" placeholder="https://..." value="<?= htmlspecialchars($c['foto_url']) ?>">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="small text-muted fw-semibold mb-0">Galeria de Fotos (várias fotos • a 1ª é a capa)</label>
+                                <label class="btn btn-xs btn-primary rounded-pill px-3 py-1 small fw-semibold mb-0" style="cursor:pointer;font-size:0.75rem;">
+                                    <i class="bi bi-cloud-arrow-up me-1"></i>Enviar Fotos
+                                    <input type="file" accept="image/*" multiple class="d-none" onchange="uploadFotos(<?= $idx ?>, '<?= htmlspecialchars($c['tipoquarto'], ENT_QUOTES) ?>', this)">
+                                </label>
+                            </div>
+                            <div id="galeria_<?= $idx ?>" class="d-flex flex-wrap gap-2 p-2 bg-white border rounded-3 mb-2" style="min-height:76px;"></div>
+                            <div class="input-group input-group-sm">
+                                <input type="url" class="form-control" id="catFotoUrl_<?= $idx ?>" placeholder="Ou cole URL externa (https://...) e clique +">
+                                <button type="button" class="btn btn-outline-secondary" onclick="adicionarFotoUrl(<?= $idx ?>, '<?= htmlspecialchars($c['tipoquarto'], ENT_QUOTES) ?>')">+</button>
+                            </div>
                         </div>
                         <div class="col-12">
                             <label class="small text-muted fw-semibold">Descrição Comercial</label>
@@ -462,6 +469,77 @@ $webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script>
 const LINK_PUBLICO = <?= json_encode($linkPublico) ?>;
+const FOTOS_INICIAIS = <?= json_encode(array_map(fn($c) => ['tipo' => $c['tipoquarto'], 'fotos' => $c['fotos']], $categorias), JSON_UNESCAPED_UNICODE) ?>;
+
+function escAttr(s) {
+    return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function renderGaleria(idx, tipo, fotos) {
+    const wrap = document.getElementById('galeria_' + idx);
+    if (!wrap) return;
+    if (!fotos || !fotos.length) {
+        wrap.innerHTML = `<div class="small text-muted m-auto">Nenhuma foto enviada ainda. Clique em <strong>Enviar Fotos</strong> para selecionar várias da galeria!</div>`;
+        return;
+    }
+    wrap.innerHTML = fotos.map((url, i) => `
+        <div class="position-relative border rounded-3 overflow-hidden" style="width:92px;height:68px;background:#0f172a;">
+            <img src="${escAttr(url)}" style="width:100%;height:100%;object-fit:cover;" alt="Foto ${i+1}">
+            ${i === 0 ? `<span class="badge bg-primary position-absolute top-0 start-0 m-1" style="font-size:0.6rem;">CAPA</span>` : `
+            <button type="button" class="btn btn-warning btn-sm p-0 px-1 position-absolute top-0 start-0 m-1" style="font-size:0.65rem;line-height:1.3;" title="Definir como capa" onclick="acaoFoto(${idx}, '${escAttr(tipo)}', 'definir_capa', '${escAttr(url)}')">★</button>`}
+            <button type="button" class="btn btn-danger btn-sm p-0 px-1 position-absolute top-0 end-0 m-1" style="font-size:0.65rem;line-height:1.3;" title="Excluir foto" onclick="acaoFoto(${idx}, '${escAttr(tipo)}', 'excluir_foto', '${escAttr(url)}')">×</button>
+        </div>`).join('');
+}
+
+async function uploadFotos(idx, tipo, inputEl) {
+    if (!inputEl.files || !inputEl.files.length) return;
+    const fd = new FormData();
+    fd.append('tipoquarto', tipo);
+    for (const f of inputEl.files) fd.append('fotos[]', f);
+    toast(`Enviando ${inputEl.files.length} foto(s)...`);
+    try {
+        const resp = await fetch('api/upload_vitrine.php', { method: 'POST', body: fd, credentials: 'same-origin' }).then(r => r.json());
+        if (resp.ok) {
+            renderGaleria(idx, tipo, resp.fotos || []);
+            toast(`${resp.salvas} foto(s) comprimidas e salvas!`);
+        } else {
+            toast(resp.erro || 'Erro ao enviar fotos.', false);
+        }
+    } catch (e) {
+        toast('Falha no envio das fotos.', false);
+    } finally {
+        inputEl.value = '';
+    }
+}
+
+async function adicionarFotoUrl(idx, tipo) {
+    const inp = document.getElementById('catFotoUrl_' + idx);
+    const url = (inp.value || '').trim();
+    if (!url) return;
+    await acaoFoto(idx, tipo, 'adicionar_url', url);
+    inp.value = '';
+}
+
+async function acaoFoto(idx, tipo, acao, url) {
+    try {
+        const resp = await fetch('api/upload_vitrine.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ acao, tipoquarto: tipo, url })
+        }).then(r => r.json());
+        if (resp.ok) {
+            renderGaleria(idx, tipo, resp.fotos || []);
+            toast(acao === 'excluir_foto' ? 'Foto removida!' : (acao === 'definir_capa' ? 'Foto definida como capa!' : 'Foto adicionada!'));
+        } else {
+            toast(resp.erro || 'Erro ao atualizar foto.', false);
+        }
+    } catch (e) {
+        toast('Erro de comunicação.', false);
+    }
+}
+
+FOTOS_INICIAIS.forEach((item, idx) => renderGaleria(idx, item.tipo, item.fotos));
 
 function toast(msg, ok = true) {
     const z = document.getElementById('toastZone');
@@ -547,7 +625,6 @@ async function salvarCategoria(idx, tipoquarto) {
             tipoquarto,
             titulo_exibicao: document.getElementById('catTit_' + idx).value,
             ordem: document.getElementById('catOrd_' + idx).value,
-            foto_url: document.getElementById('catFoto_' + idx).value,
             descricao: document.getElementById('catDesc_' + idx).value,
             comodidades: document.getElementById('catCom_' + idx).value,
             visivel: document.getElementById('catVis_' + idx).checked

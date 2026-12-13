@@ -77,7 +77,8 @@ function carregarDadosAuditoria($conexao, $period, $iniCustom, $fimCustom) {
             COALESCE(av.total_av, 0) AS total_av,
             COALESCE(just.qtd_desc, 0) AS qtd_desc,
             COALESCE(just.total_desc, 0) AS total_desc,
-            COALESCE(just.total_acres, 0) AS total_acres
+            COALESCE(just.total_acres, 0) AS total_acres,
+            COALESCE(des.qtd_desist, 0) AS qtd_desist
         FROM caixa c
         LEFT JOIN (
             SELECT idcaixaatual,
@@ -103,6 +104,11 @@ function carregarDadosAuditoria($conexao, $period, $iniCustom, $fimCustom) {
             JOIN registralocado r ON r.idlocacao = j.idlocacao
             GROUP BY r.idcaixaatual
         ) just ON just.idcaixaatual = c.id
+        LEFT JOIN (
+            SELECT idcaixaatual, COUNT(*) AS qtd_desist
+            FROM desistencia
+            GROUP BY idcaixaatual
+        ) des ON des.idcaixaatual = c.id
         WHERE c.horaabre >= ? AND c.horaabre <= ?
     ";
     $stmt = $conexao->prepare($sqlCaixas);
@@ -123,6 +129,7 @@ function carregarDadosAuditoria($conexao, $period, $iniCustom, $fimCustom) {
                     'qtd_descontos' => 0,
                     'total_descontos' => 0.0,
                     'total_acrescimos' => 0.0,
+                    'desistencias' => 0,
                     'alertas_altos' => 0,
                     'total_eventos' => 0
                 ];
@@ -135,6 +142,7 @@ function carregarDadosAuditoria($conexao, $period, $iniCustom, $fimCustom) {
             $operadores[$op]['qtd_descontos'] += (int)$row['qtd_desc'];
             $operadores[$op]['total_descontos'] += (float)$row['total_desc'];
             $operadores[$op]['total_acrescimos'] += (float)$row['total_acres'];
+            $operadores[$op]['desistencias'] += (int)($row['qtd_desist'] ?? 0);
         }
         $stmt->close();
     }
@@ -231,6 +239,48 @@ function carregarDadosAuditoria($conexao, $period, $iniCustom, $fimCustom) {
         $stmtJ->close();
     }
 
+    // Complementa com desistências registradas na tabela `desistencia`
+    $sqlDes = "
+        SELECT
+            d.numquarto,
+            d.horainicio,
+            d.horafim,
+            d.motivo,
+            COALESCE(NULLIF(TRIM(c.usuariofecha), ''), NULLIF(TRIM(c.usuarioabre), ''), 'Recepção') AS operador
+        FROM desistencia d
+        LEFT JOIN caixa c ON c.id = d.idcaixaatual
+        WHERE COALESCE(d.horafim, d.horainicio) >= ? AND COALESCE(d.horafim, d.horainicio) <= ?
+        ORDER BY COALESCE(d.horafim, d.horainicio) DESC
+        LIMIT 200
+    ";
+    $stmtD = @$conexao->prepare($sqlDes);
+    if ($stmtD) {
+        $stmtD->bind_param("ss", $dataIni, $dataFim);
+        $stmtD->execute();
+        $resD = $stmtD->get_result();
+        while ($rd = $resD->fetch_assoc()) {
+            $tIni = !empty($rd['horainicio']) ? strtotime($rd['horainicio']) : 0;
+            $tFim = !empty($rd['horafim']) ? strtotime($rd['horafim']) : $tIni;
+            $minDur = ($tIni && $tFim >= $tIni) ? (int)round(($tFim - $tIni) / 60) : 0;
+            $dataRef = $rd['horafim'] ?: $rd['horainicio'];
+            $sev = $minDur >= 10 ? 'ALTA' : 'MEDIA';
+            $motivo = trim((string)($rd['motivo'] ?? '')) ?: 'Motivo não informado';
+            $eventos[] = [
+                'origem' => 'desistencia',
+                'data_hora' => $dataRef,
+                'data_fmt' => $dataRef ? date('d/m/Y H:i', strtotime($dataRef)) : '—',
+                'usuario' => $rd['operador'],
+                'tipo' => 'DESISTENCIA',
+                'severidade' => $sev,
+                'quarto' => (int)$rd['numquarto'],
+                'id_locacao' => null,
+                'valor' => 0.0,
+                'detalhes' => "Permaneceu {$minDur} min • Motivo: {$motivo}"
+            ];
+        }
+        $stmtD->close();
+    }
+
     usort($eventos, function ($a, $b) {
         return strcmp((string)$b['data_hora'], (string)$a['data_hora']);
     });
@@ -255,8 +305,8 @@ function carregarDadosAuditoria($conexao, $period, $iniCustom, $fimCustom) {
     usort($listaOperadores, fn($a, $b) => $b['faturamento'] <=> $a['faturamento']);
 
     $qtdCriticos = count(array_filter($eventos, fn($e) => $e['severidade'] === 'ALTA'));
-    $qtdPortaoManual = count(array_filter($eventos, fn($e) => $e['tipo'] === 'PORTAO_MANUAL_SEM_LOCACAO'));
-    $qtdExclusoes = count(array_filter($eventos, fn($e) => $e['tipo'] === 'EXCLUSAO_PRODUTO'));
+    $qtdPortaoManual = count(array_filter($eventos, fn($e) => in_array($e['tipo'], ['PORTAO_MANUAL_SEM_LOCACAO', 'PORTAO_MANUAL_LIMPEZA'], true)));
+    $qtdDesistencias = array_sum(array_map(fn($o) => (int)($o['desistencias'] ?? 0), $listaOperadores));
 
     return [
         'period' => $period,
@@ -266,7 +316,7 @@ function carregarDadosAuditoria($conexao, $period, $iniCustom, $fimCustom) {
             'total_eventos' => count($eventos),
             'criticos' => $qtdCriticos,
             'portao_manual' => $qtdPortaoManual,
-            'exclusoes_produto' => $qtdExclusoes,
+            'desistencias' => $qtdDesistencias,
             'total_descontos' => round($totalDescontosGeral, 2),
             'total_faturamento' => round($totalFaturamentoGeral, 2),
             'qtd_operadores' => count($listaOperadores)
@@ -443,7 +493,7 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
             </div>
             <div class="col-6 col-md-3">
                 <div class="hero-tile">
-                    <div class="hero-tile-label">Portão Livre / Exclusões</div>
+                    <div class="hero-tile-label">Desistências / Portão s/ Loc.</div>
                     <div class="hero-tile-val text-info" id="kpiPortaoExcl">0 / 0</div>
                 </div>
             </div>
@@ -514,6 +564,7 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
                                 <th class="text-end">Consumo (Média)</th>
                                 <th class="text-end">Ticket Médio</th>
                                 <th class="text-end">Descontos (% Fat.)</th>
+                                <th class="text-center">Desistências</th>
                                 <th class="text-center">Alertas Altos</th>
                             </tr>
                         </thead>
@@ -538,7 +589,9 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
                     <div class="col-6 col-md-4">
                         <select id="filtroTipo" class="form-select form-select-sm" onchange="renderizarEventos()">
                             <option value="">Todos os tipos</option>
+                            <option value="DESISTENCIA">Desistência</option>
                             <option value="PORTAO_MANUAL_SEM_LOCACAO">Portão Manual (Livre / Manutenção)</option>
+                            <option value="PORTAO_MANUAL_LIMPEZA">Portão Manual (Em Limpeza)</option>
                             <option value="QUARTO_MANUTENCAO">Quarto colocado em Manutenção</option>
                             <option value="LIBERACAO_QUARTO_RESERVADO">Liberação de Quarto Reservado</option>
                             <option value="EXCLUSAO_PRODUTO">Exclusão de Produto</option>
@@ -589,7 +642,9 @@ const fmtBRL = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currenc
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 
 const LABELS_TIPO = {
+    DESISTENCIA: 'Desistência',
     PORTAO_MANUAL_SEM_LOCACAO: 'Portão (Livre/Manutenção)',
+    PORTAO_MANUAL_LIMPEZA: 'Portão (Em Limpeza)',
     QUARTO_MANUTENCAO: 'Colocado em Manutenção',
     LIBERACAO_QUARTO_RESERVADO: 'Liberação de Reservado',
     EXCLUSAO_PRODUTO: 'Exclusão de Produto',
@@ -606,7 +661,7 @@ function renderizarTudo() {
     document.getElementById('lblPeriodo').textContent = estado.periodo_label || '';
     document.getElementById('kpiCriticos').textContent = r.criticos ?? 0;
     document.getElementById('kpiDescontos').textContent = fmtBRL(r.total_descontos);
-    document.getElementById('kpiPortaoExcl').textContent = `${r.portao_manual ?? 0} / ${r.exclusoes_produto ?? 0}`;
+    document.getElementById('kpiPortaoExcl').textContent = `${r.desistencias ?? 0} / ${r.portao_manual ?? 0}`;
     document.getElementById('kpiOperadores').textContent = r.qtd_operadores ?? 0;
     document.getElementById('badgeTotalEv').textContent = r.total_eventos ?? 0;
 
@@ -618,12 +673,15 @@ function renderizarOperadores() {
     const ops = estado.operadores || [];
     const tb = document.getElementById('tbodyOperadores');
     if (!ops.length) {
-        tb.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Nenhum caixa encontrado neste período.</td></tr>`;
+        tb.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">Nenhum caixa encontrado neste período.</td></tr>`;
         return;
     }
     tb.innerHTML = ops.map(o => {
         const ini = (o.operador || '?').slice(0, 2).toUpperCase();
         const descClass = o.pct_desconto >= 3 ? 'text-danger fw-bold' : (o.total_descontos > 0 ? 'text-warning-emphasis fw-semibold' : 'text-muted');
+        const desistBadge = (o.desistencias || 0) > 0
+            ? `<span class="sev-badge ${o.desistencias >= 3 ? 'sev-ALTA' : 'sev-MEDIA'}">${o.desistencias}</span>`
+            : `<span class="text-muted">0</span>`;
         const alertBadge = o.alertas_altos > 0
             ? `<span class="sev-badge sev-ALTA">${o.alertas_altos}</span>`
             : `<span class="badge bg-success-subtle text-success rounded-pill">0</span>`;
@@ -648,6 +706,7 @@ function renderizarOperadores() {
                     <div class="${descClass}">${fmtBRL(o.total_descontos)}</div>
                     <div class="small text-muted" style="font-size:0.72rem;">${o.qtd_descontos}x (${o.pct_desconto.toFixed(1)}%)</div>
                 </td>
+                <td class="text-center">${desistBadge}</td>
                 <td class="text-center">${alertBadge}</td>
             </tr>`;
     }).join('');

@@ -352,8 +352,24 @@ $whatsLimpo = preg_replace('/\D+/', '', (string)$cfg['whatsapp']);
             transition: transform 0.2s ease, border-color 0.2s ease;
         }
         .suite-showcase:hover { transform: translateY(-4px); border-color: rgba(255,255,255,0.22); }
-        .suite-cover { position: relative; height: 210px; background: linear-gradient(135deg, #1e293b, #0f172a); overflow: hidden; }
-        .suite-cover img { width: 100%; height: 100%; object-fit: cover; }
+        .suite-cover { position: relative; height: 225px; background: linear-gradient(135deg, #1e293b, #0f172a); overflow: hidden; }
+        .suite-cover img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; }
+        .car-nav-btn {
+            position: absolute; top: 50%; transform: translateY(-50%);
+            width: 30px; height: 30px; border-radius: 50%; border: none;
+            background: rgba(9,13,22,0.72); color: #fff;
+            display: flex; align-items: center; justify-content: center;
+            z-index: 3; cursor: pointer;
+        }
+        .car-nav-btn:hover { background: rgba(9,13,22,0.92); }
+        .car-prev { left: 8px; }
+        .car-next { right: 8px; }
+        .photo-count-pill {
+            position: absolute; top: 12px; right: 12px; z-index: 3;
+            padding: 3px 9px; border-radius: 999px;
+            background: rgba(9,13,22,0.78); color: #fff;
+            font-size: 0.7rem; font-weight: 700; backdrop-filter: blur(6px);
+        }
         .suite-cover-placeholder {
             width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
             background: radial-gradient(circle at center, rgba(225,29,72,0.22), rgba(15,23,42,0.95)); color: rgba(255,255,255,0.65);
@@ -438,6 +454,25 @@ $whatsLimpo = preg_replace('/\D+/', '', (string)$cfg['whatsapp']);
         <div class="mt-1 opacity-75">Tecnologia Motel Inteligente</div>
     </footer>
 </main>
+
+<!-- Lightbox Galeria em Tela Cheia -->
+<div class="modal fade" id="modalLightbox" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content modal-dark p-2">
+            <div class="modal-header border-0 py-2">
+                <div class="fw-bold" id="lbTitulo">Fotos da Suíte</div>
+                <div class="ms-auto me-2 small text-white-50" id="lbContador"></div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-1 text-center position-relative">
+                <img id="lbImg" src="" alt="Foto" class="img-fluid rounded-3" style="max-height:72vh;object-fit:contain;">
+                <button type="button" class="car-nav-btn car-prev" style="width:40px;height:40px;" onclick="navegarLightbox(-1)"><i class="bi bi-chevron-left"></i></button>
+                <button type="button" class="car-nav-btn car-next" style="width:40px;height:40px;" onclick="navegarLightbox(1)"><i class="bi bi-chevron-right"></i></button>
+            </div>
+            <div class="d-flex justify-content-center gap-2 flex-wrap p-2" id="lbThumbs"></div>
+        </div>
+    </div>
+</div>
 
 <!-- Modal Reserva (Imediata ou Agendada + PIX Automático) -->
 <div class="modal fade" id="modalReserva" tabindex="-1" aria-hidden="true">
@@ -572,6 +607,43 @@ function calcularPixLocal(valPeriodo) {
     return valPeriodo;
 }
 
+let fotoIndicePorCat = {};
+
+function trocarFotoCard(catIdx, delta) {
+    const c = categorias[catIdx];
+    if (!c || !c.fotos || c.fotos.length < 2) return;
+    const atual = fotoIndicePorCat[catIdx] || 0;
+    const prox = (atual + delta + c.fotos.length) % c.fotos.length;
+    fotoIndicePorCat[catIdx] = prox;
+    const img = document.getElementById(`cardImg_${catIdx}`);
+    const cnt = document.getElementById(`cardCnt_${catIdx}`);
+    if (img) img.src = c.fotos[prox];
+    if (cnt) cnt.textContent = `${prox + 1}/${c.fotos.length}`;
+}
+
+let lbModal = null, lbFotos = [], lbPos = 0;
+function abrirLightbox(catIdx) {
+    const c = categorias[catIdx];
+    if (!c || !c.fotos || !c.fotos.length) return;
+    lbFotos = c.fotos;
+    lbPos = fotoIndicePorCat[catIdx] || 0;
+    document.getElementById('lbTitulo').textContent = c.titulo;
+    atualizarLightbox();
+    if (!lbModal) lbModal = new bootstrap.Modal(document.getElementById('modalLightbox'));
+    lbModal.show();
+}
+function navegarLightbox(delta) {
+    if (!lbFotos.length) return;
+    lbPos = (lbPos + delta + lbFotos.length) % lbFotos.length;
+    atualizarLightbox();
+}
+function atualizarLightbox() {
+    document.getElementById('lbImg').src = lbFotos[lbPos];
+    document.getElementById('lbContador').textContent = `${lbPos + 1} de ${lbFotos.length}`;
+    document.getElementById('lbThumbs').innerHTML = lbFotos.map((u, i) => `
+        <img src="${esc(u)}" onclick="lbPos=${i}; atualizarLightbox();" style="width:54px;height:40px;object-fit:cover;border-radius:7px;cursor:pointer;border:2px solid ${i === lbPos ? 'var(--accent)' : 'transparent'};opacity:${i === lbPos ? '1' : '0.6'};">`).join('');
+}
+
 function renderizarSuites() {
     const grid = document.getElementById('gridSuites');
     if (!categorias.length) {
@@ -581,8 +653,15 @@ function renderizarSuites() {
 
     grid.innerHTML = categorias.map((c, idx) => {
         const disponivel = c.livres_agora > 0;
-        const coverHtml = (c.fotos && c.fotos.length > 0)
-            ? `<img src="${esc(c.fotos[0])}" alt="${esc(c.titulo)}" loading="lazy">`
+        const fotos = c.fotos || [];
+        const fIdx = Math.min(fotoIndicePorCat[idx] || 0, Math.max(0, fotos.length - 1));
+        const multiNav = fotos.length > 1 ? `
+            <span class="photo-count-pill" id="cardCnt_${idx}"><i class="bi bi-images me-1"></i>${fIdx + 1}/${fotos.length}</span>
+            <button type="button" class="car-nav-btn car-prev" onclick="event.stopPropagation(); trocarFotoCard(${idx}, -1)"><i class="bi bi-chevron-left"></i></button>
+            <button type="button" class="car-nav-btn car-next" onclick="event.stopPropagation(); trocarFotoCard(${idx}, 1)"><i class="bi bi-chevron-right"></i></button>
+        ` : '';
+        const coverHtml = fotos.length > 0
+            ? `<img id="cardImg_${idx}" src="${esc(fotos[fIdx])}" alt="${esc(c.titulo)}" loading="lazy" onclick="abrirLightbox(${idx})">${multiNav}`
             : `<div class="suite-cover-placeholder"><i class="bi bi-stars fs-1 mb-1"></i><span class="small fw-semibold">${esc(c.titulo)}</span></div>`;
 
         const availHtml = disponivel
