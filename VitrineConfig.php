@@ -261,18 +261,25 @@ $webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
     <div class="panel-card mb-3">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
-                <h6 class="fw-bold mb-0"><i class="bi bi-qr-code-scan text-success me-1"></i> Pagamento PIX &amp; Webhook das Reservas</h6>
-                <div class="small text-muted">Exija PIX na reserva com verificação automática via Webhook (Mercado Pago ou Ton / Stone / Pagar.me)</div>
+                <h6 class="fw-bold mb-0"><i class="bi bi-qr-code-scan text-success me-1"></i> Pagamento PIX Obrigatório &amp; Webhook das Reservas</h6>
+                <div class="small text-muted">Reservas online só são confirmadas após pagamento PIX aprovado via Webhook (Mercado Pago ou Ton / Stone / Pagar.me)</div>
             </div>
         </div>
+
+        <?php if (!vitrinePixHabilitado($cfg)): ?>
+            <div class="alert alert-warning py-2 px-3 small mb-3">
+                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                <strong>PIX ainda não configurado:</strong> nenhuma reserva online será confirmada sem pagamento. Selecione <strong>Mercado Pago</strong> ou <strong>Ton / Stone</strong> abaixo e informe as credenciais para liberar os botões de reserva com PIX na vitrine (enquanto isso, a vitrine direciona o cliente para o WhatsApp).
+            </div>
+        <?php endif; ?>
 
         <form id="formPixVitrine" class="row g-3">
             <div class="col-12 col-md-4">
                 <label class="form-label small fw-semibold text-muted mb-1">Gateway PIX</label>
                 <select id="pixGateway" class="form-select form-select-sm fw-semibold" onchange="alternarCamposPix()">
-                    <option value="nenhum" <?= $cfg['pix_gateway'] === 'nenhum' ? 'selected' : '' ?>>Desativado (Paga na portaria)</option>
-                    <option value="mercadopago" <?= $cfg['pix_gateway'] === 'mercadopago' ? 'selected' : '' ?>>Mercado Pago (PIX Automático)</option>
-                    <option value="ton_stone" <?= $cfg['pix_gateway'] === 'ton_stone' ? 'selected' : '' ?>>Ton / Stone / Pagar.me (PIX Automático)</option>
+                    <option value="nenhum" <?= $cfg['pix_gateway'] === 'nenhum' ? 'selected' : '' ?>>Desativado (somente WhatsApp, sem reserva direta)</option>
+                    <option value="mercadopago" <?= $cfg['pix_gateway'] === 'mercadopago' ? 'selected' : '' ?>>Mercado Pago (PIX Automático Obrigatório)</option>
+                    <option value="ton_stone" <?= $cfg['pix_gateway'] === 'ton_stone' ? 'selected' : '' ?>>Ton / Stone / Pagar.me (PIX Automático Obrigatório)</option>
                 </select>
             </div>
             <div class="col-6 col-md-4">

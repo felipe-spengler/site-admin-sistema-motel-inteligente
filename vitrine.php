@@ -173,7 +173,7 @@ if ($action === 'status_pix') {
     exit;
 }
 
-// 3. Criar Reserva (Agora OU Agendada, com ou sem PIX automático!)
+// 3. Criar Reserva (PIX OBRIGATÓRIO — só confirma após pagamento aprovado!)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
     header('Content-Type: application/json; charset=utf-8');
     if (empty($cfg['reservas_ativas'])) {
@@ -182,11 +182,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
         exit;
     }
 
+    if (!vitrinePixHabilitado($cfg)) {
+        echo json_encode(['ok' => false, 'erro' => 'O pagamento PIX online ainda não está configurado nesta unidade. Utilize o WhatsApp para reservar.']);
+        $conexao->close();
+        exit;
+    }
+
     $body = json_decode(file_get_contents('php://input'), true) ?: $_POST;
     $tipo = trim((string)($body['tipoquarto'] ?? ''));
     $periodo = trim((string)($body['periodo'] ?? 'Período'));
     $duracao = max(60, (int)($body['duracao_min'] ?? 120));
-    $valorEst = round((float)($body['valor'] ?? 0), 2);
     $modo = trim((string)($body['modo'] ?? 'agora'));
     $dataAgenda = trim((string)($body['data_entrada'] ?? date('Y-m-d')));
     $horaAgenda = trim((string)($body['horario_entrada'] ?? date('H:i')));
@@ -195,6 +200,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
 
     if ($tipo === '' || $tel === '') {
         echo json_encode(['ok' => false, 'erro' => 'Informe seu WhatsApp/telefone para continuar.']);
+        $conexao->close();
+        exit;
+    }
+
+    // Valida valor e duração reais diretamente no banco (nunca confia no valor enviado pelo navegador)
+    $catsServer = carregarCategoriasVitrine($conexao);
+    $valorEst = 0.0;
+    foreach ($catsServer as $catS) {
+        if (strcasecmp($catS['tipoquarto'], $tipo) === 0) {
+            foreach ($catS['periodos'] as $pS) {
+                if (strcasecmp($pS['descricao'], $periodo) === 0) {
+                    $valorEst = round((float)$pS['valor'], 2);
+                    $duracao = max(60, (int)($pS['tempo_minutos'] ?? $duracao));
+                    break 2;
+                }
+            }
+            if ($valorEst <= 0 && !empty($catS['periodos'][0])) {
+                $valorEst = round((float)$catS['periodos'][0]['valor'], 2);
+                $duracao = max(60, (int)($catS['periodos'][0]['tempo_minutos'] ?? $duracao));
+            }
+            break;
+        }
+    }
+
+    if ($valorEst <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Não foi possível validar o valor desta suíte/período.']);
         $conexao->close();
         exit;
     }
@@ -221,32 +252,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
     $dtIniDb = date('Y-m-d H:i:s', $tsIni);
     $dtFimDb = date('Y-m-d H:i:s', $tsIni + ($duracao * 60));
 
-    $gw = $cfg['pix_gateway'] ?? 'nenhum';
+    $gw = $cfg['pix_gateway'];
     $valorPix = vitrineCalcularValorPix($cfg, $valorEst);
-    $exigePix = ($gw !== 'nenhum' && $valorPix > 0);
-
-    $expiraSeg = $exigePix ? (15 * 60) : ((int)$cfg['tempo_reserva_min'] * 60);
-    $expiraEm = date('Y-m-d H:i:s', time() + $expiraSeg);
-
-    $pixTxid = null;
-    $pixQr = null;
-    $pixQrB64 = null;
-
-    if ($exigePix) {
-        $descCobranca = "Reserva {$codigo} - {$cfg['nome_exibicao']} ({$tipo} • {$periodo})";
-        $cob = vitrineCriarCobrancaPix($cfg, $filial, $codigo, $valorPix, $descCobranca, $nome);
-        if (empty($cob['ok'])) {
-            echo json_encode(['ok' => false, 'erro' => $cob['erro'] ?? 'Falha ao gerar cobrança PIX.']);
-            $conexao->close();
-            exit;
-        }
-        $pixTxid = $cob['txid'];
-        $pixQr = $cob['qr_code'];
-        $pixQrB64 = $cob['qr_base64'];
+    if ($valorPix <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Valor de cobrança PIX inválido. Verifique as configurações de sinal na administração.']);
+        $conexao->close();
+        exit;
     }
 
-    $statusInicial = $exigePix ? 'aguardando_pix' : 'ativa';
-    $pixStatusInicial = $exigePix ? 'pending' : 'nao_exigido';
+    $expiraEm = date('Y-m-d H:i:s', time() + (15 * 60));
+
+    $descCobranca = "Reserva {$codigo} - {$cfg['nome_exibicao']} ({$tipo} • {$periodo})";
+    $cob = vitrineCriarCobrancaPix($cfg, $filial, $codigo, $valorPix, $descCobranca, $nome);
+    if (empty($cob['ok']) || empty($cob['qr_code'])) {
+        echo json_encode(['ok' => false, 'erro' => $cob['erro'] ?? 'Falha ao gerar cobrança PIX. Tente novamente.']);
+        $conexao->close();
+        exit;
+    }
+    $pixTxid = $cob['txid'];
+    $pixQr = $cob['qr_code'];
+    $pixQrB64 = $cob['qr_base64'];
+
+    // NUNCA confirma no ERP antes do pagamento PIX ser aprovado (webhook ou status_pix)!
+    $statusInicial = 'aguardando_pix';
+    $pixStatusInicial = 'pending';
 
     $stmtIns = $conexao->prepare("
         INSERT INTO vitrine_reservas (
@@ -264,16 +293,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
         $pixStatusInicial, $expiraEm, $statusInicial
     );
     $stmtIns->execute();
-    $reservaId = (int)$conexao->insert_id;
     $stmtIns->close();
-
-    if (!$exigePix) {
-        vitrineConfirmarReservaNoErp($conexao, $filial, $reservaId, 0.0);
-    }
 
     echo json_encode([
         'ok' => true,
-        'exige_pix' => $exigePix,
+        'exige_pix' => true,
         'reserva' => [
             'codigo' => $codigo,
             'tipoquarto' => $tipo,
@@ -534,7 +558,7 @@ $whatsLimpo = preg_replace('/\D+/', '', (string)$cfg['whatsapp']);
                     <div id="resErro" class="alert alert-danger py-2 small d-none mb-0"></div>
 
                     <button type="submit" id="btnConfirmarRes" class="btn btn-accent w-100 py-2">
-                        <i class="bi bi-check2-circle me-1"></i> Confirmar Reserva
+                        <i class="bi bi-qr-code-scan me-1"></i> Gerar PIX e Reservar
                     </button>
                 </form>
             </div>
@@ -584,6 +608,7 @@ $whatsLimpo = preg_replace('/\D+/', '', (string)$cfg['whatsapp']);
 <script type="application/json" id="vitrine-data"><?= json_encode([
     'filial' => $filial,
     'reservas_ativas' => (bool)$cfg['reservas_ativas'],
+    'pix_habilitado' => vitrinePixHabilitado($cfg),
     'pix_gateway' => $cfg['pix_gateway'],
     'pix_modo_cobranca' => $cfg['pix_modo_cobranca'],
     'pix_valor_sinal' => (float)$cfg['pix_valor_sinal'],
@@ -676,7 +701,7 @@ function renderizarSuites() {
             </div>`).join('');
 
         let botoes = '';
-        if (V.reservas_ativas) {
+        if (V.reservas_ativas && V.pix_habilitado) {
             if (disponivel) {
                 botoes = `
                     <div class="d-flex gap-2 mt-3">
@@ -686,6 +711,9 @@ function renderizarSuites() {
             } else {
                 botoes = `<button type="button" class="btn btn-accent w-100 mt-3" onclick="abrirReserva(${idx}, 'agendar')"><i class="bi bi-calendar-event me-1"></i>Agendar Dia / Horário</button>`;
             }
+        } else if (V.whatsapp) {
+            const msgW = encodeURIComponent(`Olá! Gostaria de consultar/reservar a ${c.titulo}.`);
+            botoes = `<a href="https://wa.me/55${encodeURIComponent(V.whatsapp)}?text=${msgW}" target="_blank" class="btn btn-success w-100 mt-3 rounded-3 fw-semibold"><i class="bi bi-whatsapp me-1"></i>Reservar pelo WhatsApp</a>`;
         } else {
             botoes = `<button type="button" class="btn btn-secondary w-100 mt-3 rounded-3" disabled>Consulte na Portaria</button>`;
         }
@@ -877,28 +905,29 @@ document.getElementById('formReserva').addEventListener('submit', async (e) => {
         }
 
         ultimaReserva = resp.reserva;
-        if (resp.exige_pix) {
-            document.getElementById('resFormWrap').classList.add('d-none');
-            document.getElementById('resPixWrap').classList.remove('d-none');
-            document.getElementById('pixValorLbl').textContent = fmtBRL(resp.reserva.valor_pix);
-            document.getElementById('pixCopiaCola').value = resp.reserva.pix_qr_code || '';
-            document.getElementById('pixCopiadoMsg').classList.add('d-none');
-            const imgEl = document.getElementById('pixQrImg');
-            if (resp.reserva.pix_qr_base64) {
-                imgEl.src = 'data:image/png;base64,' + resp.reserva.pix_qr_base64;
-            } else {
-                imgEl.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(resp.reserva.pix_qr_code || '');
-            }
-            iniciarPollingPix(resp.reserva.codigo);
-        } else {
-            mostrarComprovante(resp.reserva);
+        if (!resp.exige_pix || !resp.reserva?.pix_qr_code) {
+            erroEl.textContent = 'Não foi possível gerar o QR Code PIX. A reserva não foi confirmada.';
+            erroEl.classList.remove('d-none');
+            return;
         }
+        document.getElementById('resFormWrap').classList.add('d-none');
+        document.getElementById('resPixWrap').classList.remove('d-none');
+        document.getElementById('pixValorLbl').textContent = fmtBRL(resp.reserva.valor_pix);
+        document.getElementById('pixCopiaCola').value = resp.reserva.pix_qr_code || '';
+        document.getElementById('pixCopiadoMsg').classList.add('d-none');
+        const imgEl = document.getElementById('pixQrImg');
+        if (resp.reserva.pix_qr_base64) {
+            imgEl.src = 'data:image/png;base64,' + resp.reserva.pix_qr_base64;
+        } else {
+            imgEl.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(resp.reserva.pix_qr_code || '');
+        }
+        iniciarPollingPix(resp.reserva.codigo);
     } catch (err) {
         erroEl.textContent = 'Erro de conexão. Tente novamente.';
         erroEl.classList.remove('d-none');
     } finally {
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Confirmar Reserva';
+        btn.innerHTML = '<i class="bi bi-qr-code-scan me-1"></i> Gerar PIX e Reservar';
     }
 });
 

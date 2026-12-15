@@ -202,6 +202,24 @@ function vitrineCarregarConfig($conexao, $filial) {
     return $cfg;
 }
 
+function vitrinePixHabilitado($cfg) {
+    $gw = $cfg['pix_gateway'] ?? 'nenhum';
+    if ($gw === 'mercadopago') {
+        return !empty(trim((string)($cfg['mp_access_token'] ?? '')));
+    }
+    if ($gw === 'ton_stone') {
+        $token = trim((string)($cfg['ton_api_token'] ?? ''));
+        if ($token === '') return false;
+        $prov = $cfg['ton_provedor'] ?? 'pagarme_v5';
+        if ($prov === 'stone_openbank') {
+            return !empty(trim((string)($cfg['ton_account_id'] ?? '')))
+                && !empty(trim((string)($cfg['ton_chave_pix'] ?? '')));
+        }
+        return true;
+    }
+    return false;
+}
+
 function vitrineCalcularValorPix($cfg, $valorPeriodo) {
     $gw = $cfg['pix_gateway'] ?? 'nenhum';
     if ($gw === 'nenhum') return 0.0;
