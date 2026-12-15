@@ -17,110 +17,134 @@ function vitrineConectarFilial($filial) {
     return null;
 }
 
+function vitrineAdicionarColunasFaltantes($conexao, $tabela, array $colunas) {
+    $existentes = [];
+    try {
+        $res = $conexao->query("SHOW COLUMNS FROM `$tabela`");
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $existentes[strtolower($r['Field'])] = true;
+            }
+        }
+    } catch (\Throwable $e) {
+        return;
+    }
+
+    foreach ($colunas as $nomeCol => $defSql) {
+        if (!isset($existentes[strtolower($nomeCol)])) {
+            try {
+                $conexao->query("ALTER TABLE `$tabela` ADD COLUMN `$nomeCol` $defSql");
+            } catch (\Throwable $e) {
+                // Ignora caso outro request paralelo já tenha criado a coluna
+            }
+        }
+    }
+}
+
 function vitrineGarantirTabelas($conexao) {
-    @$conexao->query("
-        CREATE TABLE IF NOT EXISTS vitrine_config (
-            id INT NOT NULL PRIMARY KEY DEFAULT 1,
-            nome_exibicao VARCHAR(120) DEFAULT NULL,
-            slogan VARCHAR(220) DEFAULT 'Conforto, discrição e privacidade 24 horas',
-            whatsapp VARCHAR(30) DEFAULT '',
-            endereco VARCHAR(255) DEFAULT '',
-            maps_url VARCHAR(400) DEFAULT '',
-            capa_url VARCHAR(400) DEFAULT '',
-            cor_destaque VARCHAR(20) DEFAULT '#e11d48',
-            tempo_reserva_min INT DEFAULT 30,
-            reservas_ativas TINYINT(1) DEFAULT 1,
-            pix_gateway VARCHAR(30) DEFAULT 'nenhum',
-            pix_modo_cobranca VARCHAR(25) DEFAULT 'integral',
-            pix_valor_sinal DECIMAL(10,2) DEFAULT 0.00,
-            mp_access_token VARCHAR(255) DEFAULT '',
-            ton_provedor VARCHAR(30) DEFAULT 'pagarme_v5',
-            ton_api_token VARCHAR(300) DEFAULT '',
-            ton_account_id VARCHAR(120) DEFAULT '',
-            ton_chave_pix VARCHAR(120) DEFAULT '',
-            webhook_secret VARCHAR(80) DEFAULT '',
-            atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB
-    ");
+    try {
+        $conexao->query("
+            CREATE TABLE IF NOT EXISTS vitrine_config (
+                id INT NOT NULL PRIMARY KEY DEFAULT 1,
+                nome_exibicao VARCHAR(120) DEFAULT NULL,
+                slogan VARCHAR(220) DEFAULT 'Conforto, discrição e privacidade 24 horas',
+                whatsapp VARCHAR(30) DEFAULT '',
+                endereco VARCHAR(255) DEFAULT '',
+                maps_url VARCHAR(400) DEFAULT '',
+                capa_url VARCHAR(400) DEFAULT '',
+                cor_destaque VARCHAR(20) DEFAULT '#e11d48',
+                tempo_reserva_min INT DEFAULT 30,
+                reservas_ativas TINYINT(1) DEFAULT 1,
+                pix_gateway VARCHAR(30) DEFAULT 'nenhum',
+                pix_modo_cobranca VARCHAR(25) DEFAULT 'integral',
+                pix_valor_sinal DECIMAL(10,2) DEFAULT 0.00,
+                mp_access_token VARCHAR(255) DEFAULT '',
+                ton_provedor VARCHAR(30) DEFAULT 'pagarme_v5',
+                ton_api_token VARCHAR(300) DEFAULT '',
+                ton_account_id VARCHAR(120) DEFAULT '',
+                ton_chave_pix VARCHAR(120) DEFAULT '',
+                webhook_secret VARCHAR(80) DEFAULT '',
+                atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB
+        ");
+    } catch (\Throwable $e) {}
 
-    // Migração segura para tabelas já criadas anteriormente
-    $colsCfg = [
-        "pix_gateway VARCHAR(30) DEFAULT 'nenhum'",
-        "pix_modo_cobranca VARCHAR(25) DEFAULT 'integral'",
-        "pix_valor_sinal DECIMAL(10,2) DEFAULT 0.00",
-        "mp_access_token VARCHAR(255) DEFAULT ''",
-        "ton_provedor VARCHAR(30) DEFAULT 'pagarme_v5'",
-        "ton_api_token VARCHAR(300) DEFAULT ''",
-        "ton_account_id VARCHAR(120) DEFAULT ''",
-        "ton_chave_pix VARCHAR(120) DEFAULT ''",
-        "webhook_secret VARCHAR(80) DEFAULT ''"
-    ];
-    foreach ($colsCfg as $def) {
-        @$conexao->query("ALTER TABLE vitrine_config ADD COLUMN $def");
-    }
+    // Migração segura (PHP 8.1+): só executa ALTER TABLE para colunas que ainda não existem
+    vitrineAdicionarColunasFaltantes($conexao, 'vitrine_config', [
+        'pix_gateway'       => "VARCHAR(30) DEFAULT 'nenhum'",
+        'pix_modo_cobranca' => "VARCHAR(25) DEFAULT 'integral'",
+        'pix_valor_sinal'   => "DECIMAL(10,2) DEFAULT 0.00",
+        'mp_access_token'   => "VARCHAR(255) DEFAULT ''",
+        'ton_provedor'      => "VARCHAR(30) DEFAULT 'pagarme_v5'",
+        'ton_api_token'     => "VARCHAR(300) DEFAULT ''",
+        'ton_account_id'    => "VARCHAR(120) DEFAULT ''",
+        'ton_chave_pix'     => "VARCHAR(120) DEFAULT ''",
+        'webhook_secret'    => "VARCHAR(80) DEFAULT ''"
+    ]);
 
-    @$conexao->query("
-        CREATE TABLE IF NOT EXISTS vitrine_categorias (
-            tipoquarto VARCHAR(80) NOT NULL PRIMARY KEY,
-            titulo_exibicao VARCHAR(120) DEFAULT NULL,
-            descricao TEXT DEFAULT NULL,
-            comodidades TEXT DEFAULT NULL,
-            fotos_json TEXT DEFAULT NULL,
-            ordem INT DEFAULT 0,
-            visivel TINYINT(1) DEFAULT 1
-        ) ENGINE=InnoDB
-    ");
+    try {
+        $conexao->query("
+            CREATE TABLE IF NOT EXISTS vitrine_categorias (
+                tipoquarto VARCHAR(80) NOT NULL PRIMARY KEY,
+                titulo_exibicao VARCHAR(120) DEFAULT NULL,
+                descricao TEXT DEFAULT NULL,
+                comodidades TEXT DEFAULT NULL,
+                fotos_json TEXT DEFAULT NULL,
+                ordem INT DEFAULT 0,
+                visivel TINYINT(1) DEFAULT 1
+            ) ENGINE=InnoDB
+        ");
+    } catch (\Throwable $e) {}
 
-    @$conexao->query("
-        CREATE TABLE IF NOT EXISTS vitrine_reservas (
-            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            codigo VARCHAR(20) NOT NULL,
-            tipoquarto VARCHAR(80) NOT NULL,
-            numero_quarto INT NOT NULL,
-            periodo VARCHAR(80) DEFAULT NULL,
-            valor_estimado DECIMAL(10,2) DEFAULT 0.00,
-            valor_pix DECIMAL(10,2) DEFAULT 0.00,
-            cliente_nome VARCHAR(100) DEFAULT NULL,
-            cliente_telefone VARCHAR(30) DEFAULT NULL,
-            data_entrada DATE DEFAULT NULL,
-            horario_entrada TIME DEFAULT NULL,
-            duracao_min INT DEFAULT 120,
-            data_hora_entrada DATETIME DEFAULT NULL,
-            data_hora_fim DATETIME DEFAULT NULL,
-            pix_gateway VARCHAR(30) DEFAULT 'nenhum',
-            pix_txid VARCHAR(120) DEFAULT NULL,
-            pix_qr_code TEXT DEFAULT NULL,
-            pix_qr_base64 LONGTEXT DEFAULT NULL,
-            pix_status VARCHAR(30) DEFAULT 'nao_exigido',
-            erp_reserva_id INT DEFAULT NULL,
-            pago_em DATETIME DEFAULT NULL,
-            criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            expira_em DATETIME NOT NULL,
-            status VARCHAR(25) DEFAULT 'ativa',
-            INDEX idx_vres_codigo (codigo),
-            INDEX idx_vres_txid (pix_txid),
-            INDEX idx_vres_janela (data_hora_entrada, data_hora_fim)
-        ) ENGINE=InnoDB
-    ");
+    try {
+        $conexao->query("
+            CREATE TABLE IF NOT EXISTS vitrine_reservas (
+                id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                codigo VARCHAR(20) NOT NULL,
+                tipoquarto VARCHAR(80) NOT NULL,
+                numero_quarto INT NOT NULL,
+                periodo VARCHAR(80) DEFAULT NULL,
+                valor_estimado DECIMAL(10,2) DEFAULT 0.00,
+                valor_pix DECIMAL(10,2) DEFAULT 0.00,
+                cliente_nome VARCHAR(100) DEFAULT NULL,
+                cliente_telefone VARCHAR(30) DEFAULT NULL,
+                data_entrada DATE DEFAULT NULL,
+                horario_entrada TIME DEFAULT NULL,
+                duracao_min INT DEFAULT 120,
+                data_hora_entrada DATETIME DEFAULT NULL,
+                data_hora_fim DATETIME DEFAULT NULL,
+                pix_gateway VARCHAR(30) DEFAULT 'nenhum',
+                pix_txid VARCHAR(120) DEFAULT NULL,
+                pix_qr_code TEXT DEFAULT NULL,
+                pix_qr_base64 LONGTEXT DEFAULT NULL,
+                pix_status VARCHAR(30) DEFAULT 'nao_exigido',
+                erp_reserva_id INT DEFAULT NULL,
+                pago_em DATETIME DEFAULT NULL,
+                criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                expira_em DATETIME NOT NULL,
+                status VARCHAR(25) DEFAULT 'ativa',
+                INDEX idx_vres_codigo (codigo),
+                INDEX idx_vres_txid (pix_txid),
+                INDEX idx_vres_janela (data_hora_entrada, data_hora_fim)
+            ) ENGINE=InnoDB
+        ");
+    } catch (\Throwable $e) {}
 
-    $colsRes = [
-        "valor_pix DECIMAL(10,2) DEFAULT 0.00",
-        "data_entrada DATE DEFAULT NULL",
-        "horario_entrada TIME DEFAULT NULL",
-        "duracao_min INT DEFAULT 120",
-        "data_hora_entrada DATETIME DEFAULT NULL",
-        "data_hora_fim DATETIME DEFAULT NULL",
-        "pix_gateway VARCHAR(30) DEFAULT 'nenhum'",
-        "pix_txid VARCHAR(120) DEFAULT NULL",
-        "pix_qr_code TEXT DEFAULT NULL",
-        "pix_qr_base64 LONGTEXT DEFAULT NULL",
-        "pix_status VARCHAR(30) DEFAULT 'nao_exigido'",
-        "erp_reserva_id INT DEFAULT NULL",
-        "pago_em DATETIME DEFAULT NULL"
-    ];
-    foreach ($colsRes as $def) {
-        @$conexao->query("ALTER TABLE vitrine_reservas ADD COLUMN $def");
-    }
+    vitrineAdicionarColunasFaltantes($conexao, 'vitrine_reservas', [
+        'valor_pix'         => "DECIMAL(10,2) DEFAULT 0.00",
+        'data_entrada'      => "DATE DEFAULT NULL",
+        'horario_entrada'   => "TIME DEFAULT NULL",
+        'duracao_min'       => "INT DEFAULT 120",
+        'data_hora_entrada' => "DATETIME DEFAULT NULL",
+        'data_hora_fim'     => "DATETIME DEFAULT NULL",
+        'pix_gateway'       => "VARCHAR(30) DEFAULT 'nenhum'",
+        'pix_txid'          => "VARCHAR(120) DEFAULT NULL",
+        'pix_qr_code'       => "TEXT DEFAULT NULL",
+        'pix_qr_base64'     => "LONGTEXT DEFAULT NULL",
+        'pix_status'        => "VARCHAR(30) DEFAULT 'nao_exigido'",
+        'erp_reserva_id'    => "INT DEFAULT NULL",
+        'pago_em'           => "DATETIME DEFAULT NULL"
+    ]);
 }
 
 function vitrineCarregarConfig($conexao, $filial) {
@@ -245,19 +269,21 @@ function vitrineEncontrarSuiteDisponivel($conexao, $tipoquarto, $tsInicio, $dura
         WHERE CAST(numero_quarto AS UNSIGNED) IN ($idsIn)
           AND data_entrada BETWEEN '$dataMin' AND '$dataMax'
     ";
-    $resErp = @$conexao->query($sqlErp);
-    if ($resErp) {
-        while ($rr = $resErp->fetch_assoc()) {
-            $nq = (int)$rr['nq'];
-            $rIni = strtotime($rr['data_entrada'] . ' ' . $rr['horario_entrada']);
-            if (!$rIni) continue;
-            $rDur = (stripos((string)$rr['tempo_permanencia'], 'pernoite') !== false) ? (12 * 3600) : (3 * 3600);
-            $rFim = $rIni + $rDur + $bufferLimpezaSeg;
-            if ($tsInicio < $rFim && $tsFim > $rIni) {
-                $ocupadasNoHorario[$nq] = true;
+    try {
+        $resErp = $conexao->query($sqlErp);
+        if ($resErp) {
+            while ($rr = $resErp->fetch_assoc()) {
+                $nq = (int)$rr['nq'];
+                $rIni = strtotime($rr['data_entrada'] . ' ' . $rr['horario_entrada']);
+                if (!$rIni) continue;
+                $rDur = (stripos((string)$rr['tempo_permanencia'], 'pernoite') !== false) ? (12 * 3600) : (3 * 3600);
+                $rFim = $rIni + $rDur + $bufferLimpezaSeg;
+                if ($tsInicio < $rFim && $tsFim > $rIni) {
+                    $ocupadasNoHorario[$nq] = true;
+                }
             }
         }
-    }
+    } catch (\Throwable $e) {}
 
     // 4. Verifica conflito em `vitrine_reservas` (ativas e aguardando_pix ainda não expiradas)
     $sqlVit = "
@@ -268,17 +294,19 @@ function vitrineEncontrarSuiteDisponivel($conexao, $tipoquarto, $tsInicio, $dura
           AND status IN ('ativa', 'aguardando_pix')
           AND (status = 'ativa' OR expira_em >= NOW())
     ";
-    $resVit = @$conexao->query($sqlVit);
-    if ($resVit) {
-        while ($rv = $resVit->fetch_assoc()) {
-            $nq = (int)$rv['numero_quarto'];
-            $vIni = strtotime($rv['dt_ini']);
-            $vFim = strtotime($rv['dt_fim']) + $bufferLimpezaSeg;
-            if ($vIni && $tsInicio < $vFim && $tsFim > $vIni) {
-                $ocupadasNoHorario[$nq] = true;
+    try {
+        $resVit = $conexao->query($sqlVit);
+        if ($resVit) {
+            while ($rv = $resVit->fetch_assoc()) {
+                $nq = (int)$rv['numero_quarto'];
+                $vIni = strtotime($rv['dt_ini']);
+                $vFim = strtotime($rv['dt_fim']) + $bufferLimpezaSeg;
+                if ($vIni && $tsInicio < $vFim && $tsFim > $vIni) {
+                    $ocupadasNoHorario[$nq] = true;
+                }
             }
         }
-    }
+    } catch (\Throwable $e) {}
 
     $livres = array_values(array_filter($candidatas, fn($nq) => empty($ocupadasNoHorario[$nq])));
 
@@ -322,16 +350,18 @@ function vitrineConfirmarReservaNoErp($conexao, $filial, $reservaId, $valorPagoR
 
     $erpId = (int)($row['erp_reserva_id'] ?? 0);
     if ($erpId <= 0) {
-        $stmtErp = @$conexao->prepare("INSERT INTO reservas (numero_quarto, data_entrada, horario_entrada, tempo_permanencia, valor_pago, observacao) VALUES (?, ?, ?, ?, ?, ?)");
-        if ($stmtErp) {
-            $numStr = (string)$numQuarto;
-            $valPagoStr = number_format($valorPago, 2, '.', '');
-            $stmtErp->bind_param("ssssss", $numStr, $dataEntrada, $horaEntrada, $permTipo, $valPagoStr, $obsReserva);
-            if (@$stmtErp->execute()) {
-                $erpId = (int)$conexao->insert_id;
+        try {
+            $stmtErp = $conexao->prepare("INSERT INTO reservas (numero_quarto, data_entrada, horario_entrada, tempo_permanencia, valor_pago, observacao) VALUES (?, ?, ?, ?, ?, ?)");
+            if ($stmtErp) {
+                $numStr = (string)$numQuarto;
+                $valPagoStr = number_format($valorPago, 2, '.', '');
+                $stmtErp->bind_param("ssssss", $numStr, $dataEntrada, $horaEntrada, $permTipo, $valPagoStr, $obsReserva);
+                if ($stmtErp->execute()) {
+                    $erpId = (int)$conexao->insert_id;
+                }
+                $stmtErp->close();
             }
-            $stmtErp->close();
-        }
+        } catch (\Throwable $e) {}
     }
 
     $pixSt = ($row['pix_gateway'] && $row['pix_gateway'] !== 'nenhum') ? 'approved' : 'nao_exigido';
