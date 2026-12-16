@@ -207,16 +207,6 @@ function vitrinePixHabilitado($cfg) {
     if ($gw === 'mercadopago') {
         return !empty(trim((string)($cfg['mp_access_token'] ?? '')));
     }
-    if ($gw === 'ton_stone') {
-        $token = trim((string)($cfg['ton_api_token'] ?? ''));
-        if ($token === '') return false;
-        $prov = $cfg['ton_provedor'] ?? 'pagarme_v5';
-        if ($prov === 'stone_openbank') {
-            return !empty(trim((string)($cfg['ton_account_id'] ?? '')))
-                && !empty(trim((string)($cfg['ton_chave_pix'] ?? '')));
-        }
-        return true;
-    }
     return false;
 }
 
@@ -467,105 +457,7 @@ function vitrineCriarCobrancaPix($cfg, $filial, $codigo, $valorPix, $descricao, 
         return ['ok' => false, 'erro' => 'Mercado Pago recusou a cobrança PIX: ' . $errMsg];
     }
 
-    if ($gw === 'ton_stone') {
-        $provedor = $cfg['ton_provedor'] ?? 'pagarme_v5';
-        $token = trim((string)($cfg['ton_api_token'] ?? ''));
-        if ($token === '') {
-            return ['ok' => false, 'erro' => 'Token da API Ton / Stone não configurado no painel da Vitrine.'];
-        }
-
-        if ($provedor === 'stone_openbank') {
-            $accId = trim((string)($cfg['ton_account_id'] ?? ''));
-            $chavePix = trim((string)($cfg['ton_chave_pix'] ?? ''));
-            if ($chavePix === '') {
-                return ['ok' => false, 'erro' => 'Informe a Chave PIX cadastrada na conta Stone / Ton.'];
-            }
-            $payload = [
-                'calendario' => ['expiracao' => 900],
-                'valor' => ['original' => number_format((float)$valorPix, 2, '.', '')],
-                'chave' => $chavePix,
-                'solicitacaoPagador' => substr($descricao . ' (' . $codigo . ')', 0, 140)
-            ];
-            $headers = [
-                'Authorization: Bearer ' . $token,
-                'Content-Type: application/json',
-                'x-stone-idempotency-id: ' . $codigo . '-' . time()
-            ];
-            if ($accId !== '') $headers[] = 'x-stone-account-id: ' . $accId;
-
-            $ch = curl_init('https://api.openbank.stone.com.br/api/v1/cob/');
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 15,
-                CURLOPT_POSTFIELDS => json_encode($payload),
-                CURLOPT_HTTPHEADER => $headers
-            ]);
-            $resp = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-
-            $json = json_decode((string)$resp, true);
-            $qr = $json['qr_code_copia_cola'] ?? ($json['pixCopiaECola'] ?? ($json['brcode'] ?? ''));
-            $txid = $json['txid'] ?? ($json['id'] ?? '');
-            if ($httpCode >= 200 && $httpCode < 300 && $txid !== '' && $qr !== '') {
-                return ['ok' => true, 'txid' => (string)$txid, 'qr_code' => $qr, 'qr_base64' => ''];
-            }
-            return ['ok' => false, 'erro' => 'Stone OpenBank erro (HTTP ' . $httpCode . '): ' . ($json['message'] ?? $json['detail'] ?? 'verifique credenciais')];
-        }
-
-        // Padrão: Pagar.me / Stone API v5 (sk_...)
-        $centavos = (int)round(((float)$valorPix) * 100);
-        $payload = [
-            'code' => $codigo,
-            'items' => [[
-                'amount' => $centavos,
-                'description' => substr($descricao, 0, 120),
-                'quantity' => 1,
-                'code' => $codigo
-            ]],
-            'customer' => [
-                'name' => $clienteNome ?: 'Cliente Reserva',
-                'email' => 'reserva.' . strtolower($codigo) . '@motelinteligente.com',
-                'type' => 'individual'
-            ],
-            'payments' => [[
-                'payment_method' => 'pix',
-                'pix' => [
-                    'expires_in' => 900,
-                    'additional_information' => [
-                        ['name' => 'Reserva', 'value' => $codigo]
-                    ]
-                ]
-            ]]
-        ];
-        $ch = curl_init('https://api.pagar.me/core/v5/orders');
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 15,
-            CURLOPT_POSTFIELDS => json_encode($payload),
-            CURLOPT_HTTPHEADER => [
-                'Authorization: Basic ' . base64_encode($token . ':'),
-                'Content-Type: application/json'
-            ]
-        ]);
-        $resp = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        $json = json_decode((string)$resp, true);
-        $charge = $json['charges'][0] ?? null;
-        $lastTx = $charge['last_transaction'] ?? [];
-        $qr = $lastTx['qr_code'] ?? '';
-        $txid = $json['id'] ?? ($charge['id'] ?? '');
-        if ($httpCode >= 200 && $httpCode < 300 && $txid !== '' && $qr !== '') {
-            return ['ok' => true, 'txid' => (string)$txid, 'qr_code' => $qr, 'qr_base64' => ''];
-        }
-        return ['ok' => false, 'erro' => 'Ton / Pagar.me erro (HTTP ' . $httpCode . '): ' . ($json['message'] ?? 'verifique sua chave secreta sk_...')];
-    }
-
-    return ['ok' => false, 'erro' => 'Gateway PIX desconhecido.'];
+    return ['ok' => false, 'erro' => 'Gateway PIX desconhecido ou não suportado.'];
 }
 
 function vitrineConsultarStatusPixGateway($cfg, $gateway, $txid) {
@@ -586,41 +478,6 @@ function vitrineConsultarStatusPixGateway($cfg, $gateway, $txid) {
         $st = strtolower((string)($json['status'] ?? 'pending'));
         if ($st === 'approved') return 'approved';
         if (in_array($st, ['cancelled', 'rejected', 'refunded'], true)) return 'cancelled';
-        return 'pending';
-    }
-
-    if ($gateway === 'ton_stone') {
-        $token = trim((string)($cfg['ton_api_token'] ?? ''));
-        if ($token === '') return 'pending';
-        $provedor = $cfg['ton_provedor'] ?? 'pagarme_v5';
-
-        if ($provedor === 'stone_openbank') {
-            $headers = ['Authorization: Bearer ' . $token];
-            if (!empty($cfg['ton_account_id'])) $headers[] = 'x-stone-account-id: ' . $cfg['ton_account_id'];
-            $ch = curl_init('https://api.openbank.stone.com.br/api/v1/cob/' . urlencode($txid));
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => $headers]);
-            $resp = curl_exec($ch);
-            curl_close($ch);
-            $json = json_decode((string)$resp, true);
-            $st = strtoupper((string)($json['status'] ?? ''));
-            if ($st === 'CONCLUIDA' || $st === 'PAID') return 'approved';
-            if (in_array($st, ['REMOVIDA_PELO_USUARIO_RECEBEDOR', 'REMOVIDA_PELO_PSP', 'CANCELLED'], true)) return 'cancelled';
-            return 'pending';
-        }
-
-        // Pagar.me v5
-        $ch = curl_init('https://api.pagar.me/core/v5/orders/' . urlencode($txid));
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_HTTPHEADER => ['Authorization: Basic ' . base64_encode($token . ':')]
-        ]);
-        $resp = curl_exec($ch);
-        curl_close($ch);
-        $json = json_decode((string)$resp, true);
-        $st = strtolower((string)($json['status'] ?? ''));
-        if ($st === 'paid') return 'approved';
-        if (in_array($st, ['canceled', 'failed'], true)) return 'cancelled';
         return 'pending';
     }
 

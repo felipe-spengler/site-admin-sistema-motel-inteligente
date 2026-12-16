@@ -50,37 +50,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
     }
 
     if ($acao === 'salvar_pix') {
-        $gw = in_array($body['pix_gateway'] ?? '', ['nenhum', 'mercadopago', 'ton_stone'], true) ? $body['pix_gateway'] : 'nenhum';
+        $gw = in_array($body['pix_gateway'] ?? '', ['nenhum', 'mercadopago'], true) ? $body['pix_gateway'] : 'nenhum';
         $modo = in_array($body['pix_modo_cobranca'] ?? '', ['integral', 'sinal_fixo', 'sinal_percentual'], true) ? $body['pix_modo_cobranca'] : 'integral';
         $sinal = (float)str_replace(',', '.', (string)($body['pix_valor_sinal'] ?? '0'));
         $mpToken = trim((string)($body['mp_access_token'] ?? ''));
-        $tonProv = in_array($body['ton_provedor'] ?? '', ['pagarme_v5', 'stone_openbank'], true) ? $body['ton_provedor'] : 'pagarme_v5';
-        $tonToken = trim((string)($body['ton_api_token'] ?? ''));
-        $tonAcc = trim((string)($body['ton_account_id'] ?? ''));
-        $tonChave = trim((string)($body['ton_chave_pix'] ?? ''));
         $secret = trim((string)($body['webhook_secret'] ?? ''));
 
-        // Mantém tokens existentes caso o usuário deixe o campo mascarado
+        // Mantém token existente caso o usuário deixe o campo mascarado
         $atual = vitrineCarregarConfig($conexao, $filial);
         if ($mpToken === '********') $mpToken = $atual['mp_access_token'];
-        if ($tonToken === '********') $tonToken = $atual['ton_api_token'];
         if ($secret === '') $secret = $atual['webhook_secret'];
 
         $stmt = $conexao->prepare("
-            INSERT INTO vitrine_config (id, pix_gateway, pix_modo_cobranca, pix_valor_sinal, mp_access_token, ton_provedor, ton_api_token, ton_account_id, ton_chave_pix, webhook_secret)
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO vitrine_config (id, pix_gateway, pix_modo_cobranca, pix_valor_sinal, mp_access_token, webhook_secret)
+            VALUES (1, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 pix_gateway=VALUES(pix_gateway), pix_modo_cobranca=VALUES(pix_modo_cobranca),
                 pix_valor_sinal=VALUES(pix_valor_sinal), mp_access_token=VALUES(mp_access_token),
-                ton_provedor=VALUES(ton_provedor), ton_api_token=VALUES(ton_api_token),
-                ton_account_id=VALUES(ton_account_id), ton_chave_pix=VALUES(ton_chave_pix),
                 webhook_secret=VALUES(webhook_secret)
         ");
-        $stmt->bind_param("ssdssssss", $gw, $modo, $sinal, $mpToken, $tonProv, $tonToken, $tonAcc, $tonChave, $secret);
+        $stmt->bind_param("ssdss", $gw, $modo, $sinal, $mpToken, $secret);
         $ok = $stmt->execute();
         $stmt->close();
 
-        $novaUrl = vitrineUrlWebhook($filial, $gw === 'nenhum' ? 'mercadopago' : $gw, $secret);
+        $novaUrl = vitrineUrlWebhook($filial, 'mercadopago', $secret);
         echo json_encode(['ok' => $ok, 'webhook_url' => $novaUrl]);
         $conexao->close();
         exit;
@@ -159,7 +152,6 @@ $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' :
 $host = $_SERVER['HTTP_HOST'] ?? 'motelinteligente.com';
 $linkPublico = $scheme . '://' . $host . '/vitrine.php?filial=' . urlencode($filial);
 $webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
-$webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -257,19 +249,19 @@ $webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
         </form>
     </div>
 
-    <!-- Bloco 2: Pagamento PIX + Webhook (Mercado Pago e Ton / Stone) -->
+    <!-- Bloco 2: Pagamento PIX + Webhook (Mercado Pago) -->
     <div class="panel-card mb-3">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
                 <h6 class="fw-bold mb-0"><i class="bi bi-qr-code-scan text-success me-1"></i> Pagamento PIX Obrigatório &amp; Webhook das Reservas</h6>
-                <div class="small text-muted">Reservas online só são confirmadas após pagamento PIX aprovado via Webhook (Mercado Pago ou Ton / Stone / Pagar.me)</div>
+                <div class="small text-muted">Reservas online só são confirmadas após pagamento PIX aprovado via Webhook (Mercado Pago)</div>
             </div>
         </div>
 
         <?php if (!vitrinePixHabilitado($cfg)): ?>
             <div class="alert alert-warning py-2 px-3 small mb-3">
                 <i class="bi bi-exclamation-triangle-fill me-1"></i>
-                <strong>PIX ainda não configurado:</strong> nenhuma reserva online será confirmada sem pagamento. Selecione <strong>Mercado Pago</strong> ou <strong>Ton / Stone</strong> abaixo e informe as credenciais para liberar os botões de reserva com PIX na vitrine (enquanto isso, a vitrine direciona o cliente para o WhatsApp).
+                <strong>PIX ainda não configurado:</strong> nenhuma reserva online será confirmada sem pagamento. Selecione <strong>Mercado Pago</strong> abaixo e informe seu Access Token para liberar os botões de reserva com PIX na vitrine (enquanto isso, a vitrine direciona o cliente para o WhatsApp).
             </div>
         <?php endif; ?>
 
@@ -277,9 +269,8 @@ $webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
             <div class="col-12 col-md-4">
                 <label class="form-label small fw-semibold text-muted mb-1">Gateway PIX</label>
                 <select id="pixGateway" class="form-select form-select-sm fw-semibold" onchange="alternarCamposPix()">
-                    <option value="nenhum" <?= $cfg['pix_gateway'] === 'nenhum' ? 'selected' : '' ?>>Desativado (somente WhatsApp, sem reserva direta)</option>
+                    <option value="nenhum" <?= $cfg['pix_gateway'] !== 'mercadopago' ? 'selected' : '' ?>>Desativado (somente WhatsApp, sem reserva direta)</option>
                     <option value="mercadopago" <?= $cfg['pix_gateway'] === 'mercadopago' ? 'selected' : '' ?>>Mercado Pago (PIX Automático Obrigatório)</option>
-                    <option value="ton_stone" <?= $cfg['pix_gateway'] === 'ton_stone' ? 'selected' : '' ?>>Ton / Stone / Pagar.me (PIX Automático Obrigatório)</option>
                 </select>
             </div>
             <div class="col-6 col-md-4">
@@ -313,45 +304,6 @@ $webhookTon = vitrineUrlWebhook($filial, 'ton_stone', $cfg['webhook_secret']);
                             <div class="input-group input-group-sm">
                                 <input type="text" id="urlWhMp" class="form-control font-monospace bg-white" readonly value="<?= htmlspecialchars($webhookMp) ?>">
                                 <button type="button" class="btn btn-outline-primary" onclick="copiarTexto(document.getElementById('urlWhMp').value, 'URL Webhook Mercado Pago copiada!')">Copiar</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Campos Ton / Stone / Pagar.me -->
-            <div class="col-12 <?= $cfg['pix_gateway'] === 'ton_stone' ? '' : 'd-none' ?>" id="boxTonStone">
-                <div class="p-3 rounded-4 bg-light border">
-                    <div class="fw-bold small text-success mb-2"><i class="bi bi-bank me-1"></i>Credenciais Ton / Stone / Pagar.me</div>
-                    <div class="row g-2">
-                        <div class="col-12 col-md-4">
-                            <label class="small text-muted fw-semibold">Tipo de Conta / API</label>
-                            <select id="tonProvedor" class="form-select form-select-sm" onchange="alternarCamposPix()">
-                                <option value="pagarme_v5" <?= $cfg['ton_provedor'] === 'pagarme_v5' ? 'selected' : '' ?>>Pagar.me / Stone API v5 (Chave sk_...)</option>
-                                <option value="stone_openbank" <?= $cfg['ton_provedor'] === 'stone_openbank' ? 'selected' : '' ?>>Stone / Ton OpenBank PIX (Bearer + Chave PIX)</option>
-                            </select>
-                        </div>
-                        <div class="col-12 col-md-8">
-                            <label class="small text-muted fw-semibold">Secret Key (`sk_...`) ou Bearer Token</label>
-                            <input type="password" id="tonToken" class="form-control form-control-sm" placeholder="sk_live_... ou Bearer Token" value="<?= !empty($cfg['ton_api_token']) ? '********' : '' ?>">
-                        </div>
-                        <div class="col-12 col-md-4 ton-openbank-only <?= $cfg['ton_provedor'] === 'stone_openbank' ? '' : 'd-none' ?>">
-                            <label class="small text-muted fw-semibold">Account ID (x-stone-account-id)</label>
-                            <input type="text" id="tonAccountId" class="form-control form-control-sm" value="<?= htmlspecialchars($cfg['ton_account_id']) ?>">
-                        </div>
-                        <div class="col-12 col-md-4 ton-openbank-only <?= $cfg['ton_provedor'] === 'stone_openbank' ? '' : 'd-none' ?>">
-                            <label class="small text-muted fw-semibold">Chave PIX da Conta</label>
-                            <input type="text" id="tonChavePix" class="form-control form-control-sm" placeholder="CNPJ, e-mail ou chave aleatória" value="<?= htmlspecialchars($cfg['ton_chave_pix']) ?>">
-                        </div>
-                        <div class="col-12 col-md-4">
-                            <label class="small text-muted fw-semibold">Chave Secreta do Webhook (editável)</label>
-                            <input type="text" id="whSecretTon" class="form-control form-control-sm font-monospace" value="<?= htmlspecialchars($cfg['webhook_secret']) ?>">
-                        </div>
-                        <div class="col-12">
-                            <label class="small text-muted fw-semibold">URL do Webhook para cadastrar no painel Ton / Stone / Pagar.me (eventos: <code>order.paid</code> / <code>charge.paid</code>)</label>
-                            <div class="input-group input-group-sm">
-                                <input type="text" id="urlWhTon" class="form-control font-monospace bg-white" readonly value="<?= htmlspecialchars($webhookTon) ?>">
-                                <button type="button" class="btn btn-outline-success" onclick="copiarTexto(document.getElementById('urlWhTon').value, 'URL Webhook Ton/Stone copiada!')">Copiar</button>
                             </div>
                         </div>
                     </div>
@@ -564,12 +516,9 @@ function copiarTexto(txt, msg) {
 function alternarCamposPix() {
     const gw = document.getElementById('pixGateway').value;
     const modo = document.getElementById('pixModo').value;
-    const tonProv = document.getElementById('tonProvedor').value;
     document.getElementById('boxMercadoPago').classList.toggle('d-none', gw !== 'mercadopago');
-    document.getElementById('boxTonStone').classList.toggle('d-none', gw !== 'ton_stone');
     document.getElementById('wrapSinalValor').classList.toggle('d-none', gw === 'nenhum' || modo === 'integral');
     document.getElementById('lblSinalValor').textContent = modo === 'sinal_percentual' ? 'Percentual do Sinal (%)' : 'Valor do Sinal Fixo (R$)';
-    document.querySelectorAll('.ton-openbank-only').forEach(el => el.classList.toggle('d-none', tonProv !== 'stone_openbank'));
 }
 
 document.getElementById('formConfigVitrine').addEventListener('submit', async (e) => {
@@ -595,9 +544,7 @@ document.getElementById('formConfigVitrine').addEventListener('submit', async (e
 document.getElementById('formPixVitrine').addEventListener('submit', async (e) => {
     e.preventDefault();
     const gw = document.getElementById('pixGateway').value;
-    const secret = gw === 'ton_stone'
-        ? document.getElementById('whSecretTon').value
-        : document.getElementById('whSecretMp').value;
+    const secret = document.getElementById('whSecretMp').value;
 
     const resp = await fetch('VitrineConfig.php?ajax=1', {
         method: 'POST',
@@ -608,17 +555,12 @@ document.getElementById('formPixVitrine').addEventListener('submit', async (e) =
             pix_modo_cobranca: document.getElementById('pixModo').value,
             pix_valor_sinal: document.getElementById('pixSinal').value,
             mp_access_token: document.getElementById('mpToken').value,
-            ton_provedor: document.getElementById('tonProvedor').value,
-            ton_api_token: document.getElementById('tonToken').value,
-            ton_account_id: document.getElementById('tonAccountId').value,
-            ton_chave_pix: document.getElementById('tonChavePix').value,
             webhook_secret: secret
         })
     }).then(r => r.json());
 
     if (resp.ok && resp.webhook_url) {
-        if (gw === 'mercadopago') document.getElementById('urlWhMp').value = resp.webhook_url;
-        if (gw === 'ton_stone') document.getElementById('urlWhTon').value = resp.webhook_url;
+        document.getElementById('urlWhMp').value = resp.webhook_url;
     }
     toast(resp.ok ? 'Configuração PIX & Webhook salva!' : 'Erro ao salvar PIX.', resp.ok);
 });

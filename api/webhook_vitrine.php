@@ -1,5 +1,5 @@
 <?php
-// api/webhook_vitrine.php — Receptor oficial de Webhook PIX (Mercado Pago & Ton/Stone/Pagar.me)
+// api/webhook_vitrine.php — Receptor oficial de Webhook PIX (Mercado Pago)
 date_default_timezone_set('America/Sao_Paulo');
 require_once __DIR__ . '/../vitrine_helper.php';
 
@@ -14,7 +14,7 @@ $raw = file_get_contents('php://input');
     FILE_APPEND
 );
 
-if ($filial === '' || !in_array($gateway, ['mercadopago', 'ton_stone'], true)) {
+if ($filial === '' || !in_array($gateway, ['mercadopago'], true)) {
     http_response_code(400);
     echo json_encode(['ok' => false, 'erro' => 'Parâmetros filial/gateway inválidos']);
     exit;
@@ -53,19 +53,6 @@ if ($gateway === 'mercadopago') {
     $type = $data['type'] ?? ($data['topic'] ?? '');
     if ($type === 'payment' || isset($data['data']['id'])) {
         $txid = (string)($data['data']['id'] ?? ($_GET['id'] ?? ''));
-    }
-} elseif ($gateway === 'ton_stone') {
-    // Suporta Pagar.me v5 (`order.paid`, `charge.paid`) e Stone OpenBank (`txid`)
-    if (!empty($data['data']['id'])) {
-        $txid = (string)$data['data']['id'];
-        if (!empty($data['data']['order']['id'])) {
-            $txid = (string)$data['data']['order']['id'];
-        }
-        $codigoRef = (string)($data['data']['code'] ?? ($data['data']['order']['code'] ?? ''));
-    } elseif (!empty($data['txid'])) {
-        $txid = (string)$data['txid'];
-    } elseif (!empty($data['pix'][0]['txid'])) {
-        $txid = (string)$data['pix'][0]['txid'];
     }
 }
 
