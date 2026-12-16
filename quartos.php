@@ -33,12 +33,13 @@ $paginaAtual = basename($_SERVER['PHP_SELF']);
 verificarCookie($conexao, $paginaAtual);
 
 function carregarListaQuartos($conexao) {
-    // Carrega reservas próximas/ativas por quarto para alertar antes de liberar
+    // Carrega reservas próximas (nas próximas 12h ou iniciadas há até 2h) por quarto para alertar antes de liberar
     $reservasPorQuarto = [];
     $resRes = @mysqli_query($conexao, "
         SELECT CAST(numero_quarto AS UNSIGNED) AS nq, data_entrada, horario_entrada, valor_pago, observacao
         FROM reservas
         WHERE TIMESTAMP(data_entrada, horario_entrada) >= DATE_SUB(NOW(), INTERVAL 2 HOUR)
+          AND TIMESTAMP(data_entrada, horario_entrada) <= DATE_ADD(NOW(), INTERVAL 12 HOUR)
         ORDER BY data_entrada ASC, horario_entrada ASC
     ");
     if ($resRes) {
