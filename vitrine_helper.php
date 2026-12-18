@@ -143,8 +143,27 @@ function vitrineGarantirTabelas($conexao) {
         'pix_qr_base64'     => "LONGTEXT DEFAULT NULL",
         'pix_status'        => "VARCHAR(30) DEFAULT 'nao_exigido'",
         'erp_reserva_id'    => "INT DEFAULT NULL",
-        'pago_em'           => "DATETIME DEFAULT NULL"
+        'pago_em'           => "DATETIME DEFAULT NULL",
+        'tarifa_especial'   => "VARCHAR(120) DEFAULT NULL"
     ]);
+
+    try {
+        $conexao->query("
+            CREATE TABLE IF NOT EXISTS vitrine_tarifas_especiais (
+                id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                nome VARCHAR(120) NOT NULL,
+                data_hora_inicio DATETIME NOT NULL,
+                data_hora_fim DATETIME NOT NULL,
+                tipoquarto VARCHAR(80) DEFAULT '',
+                periodo VARCHAR(80) DEFAULT '',
+                modo_ajuste VARCHAR(20) NOT NULL DEFAULT 'percentual',
+                valor_ajuste DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                ativo TINYINT(1) DEFAULT 1,
+                criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_vte_janela (ativo, data_hora_inicio, data_hora_fim)
+            ) ENGINE=InnoDB
+        ");
+    } catch (\Throwable $e) {}
 }
 
 function vitrineCarregarConfig($conexao, $filial) {
@@ -223,6 +242,107 @@ function vitrineCalcularValorPix($cfg, $valorPeriodo) {
         return round(($valorPeriodo * $pct) / 100, 2);
     }
     return round($valorPeriodo, 2);
+}
+
+function vitrineListarTarifasEspeciais($conexao, $apenasAtivas = true) {
+    $lista = [];
+    $where = $apenasAtivas ? "WHERE ativo = 1" : "";
+    try {
+        $res = $conexao->query("SELECT * FROM vitrine_tarifas_especiais {$where} ORDER BY data_hora_inicio ASC, id ASC");
+        if ($res) {
+            while ($r = $res->fetch_assoc()) {
+                $r['id'] = (int)$r['id'];
+                $r['valor_ajuste'] = round((float)$r['valor_ajuste'], 2);
+                $r['ativo'] = (int)$r['ativo'];
+                $lista[] = $r;
+            }
+        }
+    } catch (\Throwable $e) {}
+    return $lista;
+}
+
+/**
+ * Aplica a regra de tarifa especial mais específica para uma data/hora, suíte e período.
+ * Prioridade: (categoria + período) > (categoria) > (período) > (regra geral); empate: regra mais recente.
+ */
+function vitrineAplicarTarifaEspecial(array $tarifas, $tsEntrada, $tipoquarto, $periodoDesc, $valorBase) {
+    $valorBase = round((float)$valorBase, 2);
+    $tipoNorm = mb_strtolower(trim((string)$tipoquarto), 'UTF-8');
+    $perNorm = mb_strtolower(trim((string)$periodoDesc), 'UTF-8');
+
+    $melhor = null;
+    $melhorScore = -1;
+    $melhorId = -1;
+
+    foreach ($tarifas as $t) {
+        if (isset($t['ativo']) && (int)$t['ativo'] !== 1) continue;
+        $ini = strtotime((string)($t['data_hora_inicio'] ?? ''));
+        $fim = strtotime((string)($t['data_hora_fim'] ?? ''));
+        if (!$ini || !$fim) continue;
+        if ($tsEntrada < $ini || $tsEntrada > $fim) continue;
+
+        $tTipo = mb_strtolower(trim((string)($t['tipoquarto'] ?? '')), 'UTF-8');
+        $tPer = mb_strtolower(trim((string)($t['periodo'] ?? '')), 'UTF-8');
+
+        if ($tTipo !== '' && $tTipo !== $tipoNorm) continue;
+        if ($tPer !== '' && $tPer !== $perNorm) continue;
+
+        $score = ($tTipo !== '' ? 2 : 0) + ($tPer !== '' ? 1 : 0);
+        $tid = (int)($t['id'] ?? 0);
+        if ($score > $melhorScore || ($score === $melhorScore && $tid > $melhorId)) {
+            $melhor = $t;
+            $melhorScore = $score;
+            $melhorId = $tid;
+        }
+    }
+
+    if (!$melhor) {
+        return [
+            'valor_final' => $valorBase,
+            'valor_base' => $valorBase,
+            'aplicada' => false,
+            'tarifa_id' => null,
+            'tarifa_nome' => null,
+            'modo_ajuste' => null,
+            'valor_ajuste' => 0.0
+        ];
+    }
+
+    $modo = strtolower((string)($melhor['modo_ajuste'] ?? 'percentual'));
+    $ajuste = (float)($melhor['valor_ajuste'] ?? 0);
+
+    if ($modo === 'fixo') {
+        $valorFinal = round(max(0.0, $ajuste), 2);
+    } elseif ($modo === 'acrescimo') {
+        $valorFinal = round(max(0.0, $valorBase + $ajuste), 2);
+    } else {
+        // percentual
+        $valorFinal = round(max(0.0, $valorBase * (1 + ($ajuste / 100))), 2);
+    }
+
+    return [
+        'valor_final' => $valorFinal,
+        'valor_base' => $valorBase,
+        'aplicada' => true,
+        'tarifa_id' => (int)$melhor['id'],
+        'tarifa_nome' => trim((string)$melhor['nome']),
+        'modo_ajuste' => $modo,
+        'valor_ajuste' => $ajuste
+    ];
+}
+
+function vitrineFormatarResumoAjuste($modo, $valor) {
+    $v = (float)$valor;
+    if ($modo === 'fixo') {
+        return 'Fixo R$ ' . number_format($v, 2, ',', '.');
+    }
+    if ($modo === 'acrescimo') {
+        $sinal = $v >= 0 ? '+ ' : '- ';
+        return $sinal . 'R$ ' . number_format(abs($v), 2, ',', '.');
+    }
+    $sinal = $v >= 0 ? '+' : '';
+    $num = (floor($v) == $v) ? number_format($v, 0, ',', '.') : number_format($v, 2, ',', '.');
+    return $sinal . $num . '%';
 }
 
 /**
@@ -354,7 +474,8 @@ function vitrineConfirmarReservaNoErp($conexao, $filial, $reservaId, $valorPagoR
     $nome = trim((string)($row['cliente_nome'] ?? ''));
     $tel = trim((string)($row['cliente_telefone'] ?? ''));
     $pixTag = $valorPago > 0 ? ' [PIX PAGO]' : '';
-    $obsReserva = "ONLINE {$codigo}{$pixTag}" . ($nome ? " - {$nome}" : "") . " ({$tel}) • {$periodo}";
+    $tarifaTag = !empty($row['tarifa_especial']) ? (' [Tarifa: ' . trim((string)$row['tarifa_especial']) . ']') : '';
+    $obsReserva = "ONLINE {$codigo}{$pixTag}{$tarifaTag}" . ($nome ? " - {$nome}" : "") . " ({$tel}) • {$periodo}";
 
     $erpId = (int)($row['erp_reserva_id'] ?? 0);
     if ($erpId <= 0) {

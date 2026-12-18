@@ -16,7 +16,12 @@ if (!$conexao || $conexao->connect_error) {
 vitrineGarantirTabelas($conexao);
 $cfg = vitrineCarregarConfig($conexao, $filial);
 
-function carregarCategoriasVitrine($conexao) {
+function carregarCategoriasVitrine($conexao, $tsRef = null) {
+    if ($tsRef === null) {
+        $tsRef = time();
+    }
+    $tarifasAtivas = vitrineListarTarifasEspeciais($conexao, true);
+
     $metaMap = [];
     $resMeta = @$conexao->query("SELECT * FROM vitrine_categorias");
     if ($resMeta) {
@@ -75,10 +80,26 @@ function carregarCategoriasVitrine($conexao) {
                         array_unshift($comodidades, 'Hidromassagem');
                     }
                 }
-                $periodos = $periodosPorQuarto[$nq] ?? [
+                $periodosBase = $periodosPorQuarto[$nq] ?? [
                     ['descricao' => 'Período', 'tempo_minutos' => 120, 'valor' => round((float)$r['valorquarto'], 2), 'is_pernoite' => false],
                     ['descricao' => 'Pernoite', 'tempo_minutos' => 720, 'valor' => round((float)$r['pernoitequarto'], 2), 'is_pernoite' => true]
                 ];
+                $periodos = [];
+                $tarifaAtivaCat = null;
+                foreach ($periodosBase as $pb) {
+                    $calc = vitrineAplicarTarifaEspecial($tarifasAtivas, (int)$tsRef, $tipo, (string)$pb['descricao'], (float)$pb['valor']);
+                    if ($calc['aplicada'] && $tarifaAtivaCat === null) {
+                        $tarifaAtivaCat = $calc['tarifa_nome'];
+                    }
+                    $periodos[] = [
+                        'descricao' => $pb['descricao'],
+                        'tempo_minutos' => $pb['tempo_minutos'],
+                        'valor' => $calc['valor_final'],
+                        'valor_base' => $calc['valor_base'],
+                        'is_pernoite' => $pb['is_pernoite'],
+                        'tarifa_especial' => $calc['aplicada'] ? $calc['tarifa_nome'] : null
+                    ];
+                }
                 $grupos[$key] = [
                     'tipoquarto' => $tipo,
                     'titulo' => ($meta && !empty($meta['titulo_exibicao'])) ? $meta['titulo_exibicao'] : ('Suíte ' . ucfirst($tipo)),
@@ -88,6 +109,7 @@ function carregarCategoriasVitrine($conexao) {
                     'ordem' => $meta ? (int)$meta['ordem'] : 99,
                     'periodos' => $periodos,
                     'menor_valor' => min(array_map(fn($x) => $x['valor'], $periodos)),
+                    'tarifa_ativa' => $tarifaAtivaCat,
                     'total_suites' => 0,
                     'livres_agora' => 0
                 ];
@@ -123,7 +145,23 @@ if ($action === 'checar_disponibilidade') {
     }
 
     $chk = vitrineEncontrarSuiteDisponivel($conexao, $tipo, $tsIni, $duracao);
-    echo json_encode(['ok' => true] + $chk, JSON_UNESCAPED_UNICODE);
+
+    // Recalcula preços dos períodos para a data/horário selecionados (tarifas especiais de pico)
+    $periodosAtualizados = [];
+    $tarifaAtivaData = null;
+    foreach (carregarCategoriasVitrine($conexao, $tsIni) as $catD) {
+        if (strcasecmp($catD['tipoquarto'], $tipo) === 0) {
+            $periodosAtualizados = $catD['periodos'] ?? [];
+            $tarifaAtivaData = $catD['tarifa_ativa'] ?? null;
+            break;
+        }
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'periodos' => $periodosAtualizados,
+        'tarifa_especial' => $tarifaAtivaData
+    ] + $chk, JSON_UNESCAPED_UNICODE);
     $conexao->close();
     exit;
 }
@@ -204,21 +242,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
         exit;
     }
 
-    // Valida valor e duração reais diretamente no banco (nunca confia no valor enviado pelo navegador)
-    $catsServer = carregarCategoriasVitrine($conexao);
+    $tsIni = ($modo === 'agendar') ? strtotime("$dataAgenda $horaAgenda:00") : time();
+    if (!$tsIni || ($modo === 'agendar' && $tsIni < (time() - 300))) {
+        echo json_encode(['ok' => false, 'erro' => 'Escolha uma data e horário futuros para o agendamento.']);
+        $conexao->close();
+        exit;
+    }
+
+    // Valida valor, tarifa especial da data/horário e duração diretamente no banco (nunca confia no navegador)
+    $catsServer = carregarCategoriasVitrine($conexao, $tsIni);
     $valorEst = 0.0;
+    $tarifaEspecialNome = null;
     foreach ($catsServer as $catS) {
         if (strcasecmp($catS['tipoquarto'], $tipo) === 0) {
             foreach ($catS['periodos'] as $pS) {
                 if (strcasecmp($pS['descricao'], $periodo) === 0) {
                     $valorEst = round((float)$pS['valor'], 2);
                     $duracao = max(60, (int)($pS['tempo_minutos'] ?? $duracao));
+                    $tarifaEspecialNome = $pS['tarifa_especial'] ?? null;
                     break 2;
                 }
             }
             if ($valorEst <= 0 && !empty($catS['periodos'][0])) {
                 $valorEst = round((float)$catS['periodos'][0]['valor'], 2);
                 $duracao = max(60, (int)($catS['periodos'][0]['tempo_minutos'] ?? $duracao));
+                $tarifaEspecialNome = $catS['periodos'][0]['tarifa_especial'] ?? null;
             }
             break;
         }
@@ -226,13 +274,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
 
     if ($valorEst <= 0) {
         echo json_encode(['ok' => false, 'erro' => 'Não foi possível validar o valor desta suíte/período.']);
-        $conexao->close();
-        exit;
-    }
-
-    $tsIni = ($modo === 'agendar') ? strtotime("$dataAgenda $horaAgenda:00") : time();
-    if (!$tsIni || ($modo === 'agendar' && $tsIni < (time() - 300))) {
-        echo json_encode(['ok' => false, 'erro' => 'Escolha uma data e horário futuros para o agendamento.']);
         $conexao->close();
         exit;
     }
@@ -262,7 +303,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
 
     $expiraEm = date('Y-m-d H:i:s', time() + (15 * 60));
 
-    $descCobranca = "Reserva {$codigo} - {$cfg['nome_exibicao']} ({$tipo} • {$periodo})";
+    $descCobranca = "Reserva {$codigo} - {$cfg['nome_exibicao']} ({$tipo} • {$periodo}" . ($tarifaEspecialNome ? " • {$tarifaEspecialNome}" : "") . ")";
     $cob = vitrineCriarCobrancaPix($cfg, $filial, $codigo, $valorPix, $descCobranca, $nome);
     if (empty($cob['ok']) || empty($cob['qr_code'])) {
         echo json_encode(['ok' => false, 'erro' => $cob['erro'] ?? 'Falha ao gerar cobrança PIX. Tente novamente.']);
@@ -282,15 +323,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
             codigo, tipoquarto, numero_quarto, periodo, valor_estimado, valor_pix,
             cliente_nome, cliente_telefone, data_entrada, horario_entrada, duracao_min,
             data_hora_entrada, data_hora_fim, pix_gateway, pix_txid, pix_qr_code, pix_qr_base64,
-            pix_status, expira_em, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            pix_status, expira_em, status, tarifa_especial
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ");
     $stmtIns->bind_param(
-        "ssisddssssisssssssss",
+        "ssisddssssissssssssss",
         $codigo, $tipo, $numQuarto, $periodo, $valorEst, $valorPix,
         $nome, $tel, $dataEntradaDb, $horaEntradaDb, $duracao,
         $dtIniDb, $dtFimDb, $gw, $pixTxid, $pixQr, $pixQrB64,
-        $pixStatusInicial, $expiraEm, $statusInicial
+        $pixStatusInicial, $expiraEm, $statusInicial, $tarifaEspecialNome
     );
     $stmtIns->execute();
     $stmtIns->close();
@@ -304,6 +345,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reservar') {
             'periodo' => $periodo,
             'valor' => $valorEst,
             'valor_pix' => $valorPix,
+            'tarifa_especial' => $tarifaEspecialNome,
             'modo' => $modo,
             'chegada_fmt' => ($modo === 'agendar') ? date('d/m/Y \à\s H:i', $tsIni) : ('Agora (retenção até ' . date('H:i', time() + ((int)$cfg['tempo_reserva_min'] * 60)) . ')'),
             'pix_qr_code' => $pixQr,
@@ -537,6 +579,9 @@ $whatsLimpo = preg_replace('/\D+/', '', (string)$cfg['whatsapp']);
                         </div>
                     </div>
 
+                    <!-- Aviso de Tarifa Especial (quando a data/horário escolhida tem valor diferenciado) -->
+                    <div id="boxTarifaEspecial" class="rounded-3 px-3 py-2 small fw-semibold d-none" style="background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.42);color:#fde68a;"></div>
+
                     <div>
                         <label class="form-label small text-white-50 fw-semibold mb-1">Período</label>
                         <select id="resPeriodo" class="form-select form-select-dark" onchange="checarDisponibilidadeModal(); atualizarInfoPix();"></select>
@@ -694,11 +739,20 @@ function renderizarSuites() {
             : `<span class="avail-badge avail-no"><i class="bi bi-calendar-check me-1"></i>Agende para depois</span>`;
 
         const amenHtml = (c.comodidades || []).map(a => `<span class="amenity-chip"><i class="bi bi-check2 text-info"></i>${esc(a)}</span>`).join('');
-        const perHtml = (c.periodos || []).map(p => `
+        const tarifaBadgeCard = c.tarifa_ativa
+            ? `<div class="mb-2"><span class="badge rounded-pill" style="background:rgba(245,158,11,0.18);color:#fde68a;border:1px solid rgba(245,158,11,0.4);font-size:0.72rem;"><i class="bi bi-stars me-1"></i>Tarifa Especial: ${esc(c.tarifa_ativa)}</span></div>`
+            : '';
+        const perHtml = (c.periodos || []).map(p => {
+            const temDif = p.tarifa_especial && p.valor_base !== undefined && Math.abs(Number(p.valor) - Number(p.valor_base)) > 0.009;
+            return `
             <div class="period-row">
                 <span class="text-white-50 fw-medium">${esc(p.descricao)}</span>
-                <strong class="text-white">${fmtBRL(p.valor)}</strong>
-            </div>`).join('');
+                <span class="d-flex align-items-center gap-2">
+                    ${temDif ? `<small class="text-white-50 text-decoration-line-through">${fmtBRL(p.valor_base)}</small>` : ''}
+                    <strong class="${p.tarifa_especial ? 'text-warning' : 'text-white'}">${fmtBRL(p.valor)}</strong>
+                </span>
+            </div>`;
+        }).join('');
 
         let botoes = '';
         if (V.reservas_ativas && V.pix_habilitado) {
@@ -728,6 +782,7 @@ function renderizarSuites() {
                     </div>
                     <div class="p-3 p-md-4 d-flex flex-column flex-grow-1">
                         <h5 class="fw-bold mb-1">${esc(c.titulo)}</h5>
+                        ${tarifaBadgeCard}
                         <p class="small text-white-50 mb-3">${esc(c.descricao)}</p>
                         <div class="d-flex flex-wrap gap-1 mb-3">${amenHtml}</div>
                         <div class="d-grid gap-2 mt-auto">${perHtml}</div>
@@ -751,9 +806,7 @@ function abrirReserva(idx, modoInicial = 'agora') {
     document.getElementById('resSucessoWrap').classList.add('d-none');
 
     const sel = document.getElementById('resPeriodo');
-    sel.innerHTML = (c.periodos || []).map(p =>
-        `<option value="${esc(p.descricao)}" data-valor="${p.valor}" data-duracao="${p.tempo_minutos || 120}">${esc(p.descricao)} — ${fmtBRL(p.valor)}</option>`
-    ).join('');
+    popularSelectPeriodos(c.periodos || [], null);
 
     selecionarModo(modoInicial);
     atualizarInfoPix();
@@ -776,11 +829,40 @@ function selecionarModo(modo) {
     checarDisponibilidadeModal();
 }
 
+function popularSelectPeriodos(lista, preservarValor) {
+    const sel = document.getElementById('resPeriodo');
+    if (!sel || !Array.isArray(lista) || !lista.length) return;
+    sel.innerHTML = lista.map(p => {
+        const tag = p.tarifa_especial ? ` (${esc(p.tarifa_especial)})` : '';
+        return `<option value="${esc(p.descricao)}" data-valor="${p.valor}" data-valor-base="${p.valor_base ?? p.valor}" data-duracao="${p.tempo_minutos || 120}" data-tarifa="${esc(p.tarifa_especial || '')}">${esc(p.descricao)} — ${fmtBRL(p.valor)}${tag}</option>`;
+    }).join('');
+    if (preservarValor) {
+        const existe = Array.from(sel.options).some(o => o.value === preservarValor);
+        if (existe) sel.value = preservarValor;
+    }
+}
+
 function atualizarInfoPix() {
     const box = document.getElementById('infoPixResumo');
+    const boxTar = document.getElementById('boxTarifaEspecial');
     const sel = document.getElementById('resPeriodo');
     const opt = sel.options[sel.selectedIndex];
     const val = opt ? Number(opt.dataset.valor || 0) : 0;
+    const valBase = opt ? Number(opt.dataset.valorBase || val) : val;
+    const tarifaNome = opt ? (opt.dataset.tarifa || '') : '';
+
+    if (boxTar) {
+        if (tarifaNome) {
+            const comp = Math.abs(val - valBase) > 0.009
+                ? ` <span class="text-white-50 fw-normal">(normal ${fmtBRL(valBase)} → </span><strong class="text-warning">${fmtBRL(val)}</strong><span class="text-white-50 fw-normal">)</span>`
+                : '';
+            boxTar.innerHTML = `<i class="bi bi-stars me-1"></i>Tarifa Especial: <strong>${esc(tarifaNome)}</strong>${comp}`;
+            boxTar.classList.remove('d-none');
+        } else {
+            boxTar.classList.add('d-none');
+        }
+    }
+
     const pix = calcularPixLocal(val);
     if (pix > 0) {
         box.innerHTML = `<i class="bi bi-qr-code-scan me-1"></i>Confirmação automática via <strong>PIX de ${fmtBRL(pix)}</strong> na próxima tela.`;
@@ -794,10 +876,11 @@ async function checarDisponibilidadeModal() {
     const box = document.getElementById('boxDispStatus');
     const btn = document.getElementById('btnConfirmarRes');
     const sel = document.getElementById('resPeriodo');
+    const valorSelecionadoAntes = sel.value;
     const opt = sel.options[sel.selectedIndex];
     const dur = opt ? Number(opt.dataset.duracao || 120) : 120;
 
-    box.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Verificando disponibilidade...';
+    box.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Verificando disponibilidade e valores...';
     box.style.color = '#94a3b8';
 
     const params = new URLSearchParams({
@@ -812,6 +895,10 @@ async function checarDisponibilidadeModal() {
 
     try {
         const d = await fetch('vitrine.php?' + params.toString()).then(r => r.json());
+        if (Array.isArray(d.periodos) && d.periodos.length) {
+            popularSelectPeriodos(d.periodos, valorSelecionadoAntes);
+            atualizarInfoPix();
+        }
         if (d.disponivel) {
             box.innerHTML = `<i class="bi bi-check-circle-fill text-success me-1"></i>Disponível! (${d.qtd_disponiveis} suíte(s) livre(s) para este horário)`;
             box.style.color = '#6ee7b7';
@@ -831,8 +918,9 @@ function mostrarComprovante(r) {
     document.getElementById('resPixWrap').classList.add('d-none');
     document.getElementById('resSucessoWrap').classList.remove('d-none');
     document.getElementById('sucCodigo').textContent = r.codigo;
+    const tagTar = r.tarifa_especial ? `<br><span class="text-warning fw-semibold">★ Tarifa Especial: ${esc(r.tarifa_especial)}</span>` : '';
     document.getElementById('sucDetalhes').innerHTML =
-        `Categoria <strong>${esc(r.tipoquarto)}</strong> • ${esc(r.periodo)} (${fmtBRL(r.valor)})<br>` +
+        `Categoria <strong>${esc(r.tipoquarto)}</strong> • ${esc(r.periodo)} (${fmtBRL(r.valor)})${tagTar}<br>` +
         `Entrada: <strong>${esc(r.chegada_fmt)}</strong>` +
         (r.valor_pix > 0 ? `<br><span class="text-success fw-semibold">PIX de ${fmtBRL(r.valor_pix)} confirmado!</span>` : '');
 

@@ -102,6 +102,88 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
         exit;
     }
 
+    if ($acao === 'salvar_tarifa_especial') {
+        $idTarifa = (int)($body['id'] ?? 0);
+        $nome = substr(trim((string)($body['nome'] ?? '')), 0, 120);
+        $dtIniRaw = str_replace('T', ' ', trim((string)($body['data_hora_inicio'] ?? '')));
+        $dtFimRaw = str_replace('T', ' ', trim((string)($body['data_hora_fim'] ?? '')));
+        $tipoQ = substr(trim((string)($body['tipoquarto'] ?? '')), 0, 80);
+        $perQ = substr(trim((string)($body['periodo'] ?? '')), 0, 80);
+        $modoAj = in_array($body['modo_ajuste'] ?? '', ['percentual', 'acrescimo', 'fixo'], true) ? $body['modo_ajuste'] : 'percentual';
+        $valStr = str_replace(['R$', ' ', '%'], '', (string)($body['valor_ajuste'] ?? '0'));
+        if (strpos($valStr, ',') !== false && strpos($valStr, '.') !== false) {
+            $valStr = str_replace('.', '', $valStr);
+        }
+        $valAj = round((float)str_replace(',', '.', $valStr), 2);
+        $ativo = isset($body['ativo']) ? (!empty($body['ativo']) ? 1 : 0) : 1;
+
+        $tsIni = strtotime($dtIniRaw);
+        $tsFim = strtotime($dtFimRaw);
+        if ($nome === '') {
+            echo json_encode(['ok' => false, 'erro' => 'Informe um nome para a data especial (ex: Ano Novo Madrugada).']);
+            $conexao->close();
+            exit;
+        }
+        if (!$tsIni || !$tsFim || $tsFim <= $tsIni) {
+            echo json_encode(['ok' => false, 'erro' => 'A data/hora final deve ser maior que a data/hora inicial.']);
+            $conexao->close();
+            exit;
+        }
+        if ($modoAj === 'fixo' && $valAj <= 0) {
+            echo json_encode(['ok' => false, 'erro' => 'Informe um valor fixo maior que zero.']);
+            $conexao->close();
+            exit;
+        }
+
+        $dtIniDb = date('Y-m-d H:i:s', $tsIni);
+        $dtFimDb = date('Y-m-d H:i:s', $tsFim);
+
+        if ($idTarifa > 0) {
+            $stmt = $conexao->prepare("
+                UPDATE vitrine_tarifas_especiais
+                SET nome=?, data_hora_inicio=?, data_hora_fim=?, tipoquarto=?, periodo=?, modo_ajuste=?, valor_ajuste=?, ativo=?
+                WHERE id=?
+            ");
+            $stmt->bind_param("ssssssdii", $nome, $dtIniDb, $dtFimDb, $tipoQ, $perQ, $modoAj, $valAj, $ativo, $idTarifa);
+        } else {
+            $stmt = $conexao->prepare("
+                INSERT INTO vitrine_tarifas_especiais (nome, data_hora_inicio, data_hora_fim, tipoquarto, periodo, modo_ajuste, valor_ajuste, ativo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->bind_param("ssssssdi", $nome, $dtIniDb, $dtFimDb, $tipoQ, $perQ, $modoAj, $valAj, $ativo);
+        }
+        $ok = $stmt->execute();
+        $stmt->close();
+
+        $tarifasAtualizadas = vitrineListarTarifasEspeciais($conexao, false);
+        echo json_encode(['ok' => $ok, 'tarifas' => $tarifasAtualizadas], JSON_UNESCAPED_UNICODE);
+        $conexao->close();
+        exit;
+    }
+
+    if ($acao === 'alternar_tarifa_especial') {
+        $idTarifa = (int)($body['id'] ?? 0);
+        $ativo = !empty($body['ativo']) ? 1 : 0;
+        $stmt = $conexao->prepare("UPDATE vitrine_tarifas_especiais SET ativo = ? WHERE id = ?");
+        $stmt->bind_param("ii", $ativo, $idTarifa);
+        $ok = $stmt->execute();
+        $stmt->close();
+        echo json_encode(['ok' => $ok, 'tarifas' => vitrineListarTarifasEspeciais($conexao, false)], JSON_UNESCAPED_UNICODE);
+        $conexao->close();
+        exit;
+    }
+
+    if ($acao === 'excluir_tarifa_especial') {
+        $idTarifa = (int)($body['id'] ?? 0);
+        $stmt = $conexao->prepare("DELETE FROM vitrine_tarifas_especiais WHERE id = ?");
+        $stmt->bind_param("i", $idTarifa);
+        $ok = $stmt->execute();
+        $stmt->close();
+        echo json_encode(['ok' => $ok, 'tarifas' => vitrineListarTarifasEspeciais($conexao, false)], JSON_UNESCAPED_UNICODE);
+        $conexao->close();
+        exit;
+    }
+
     echo json_encode(['ok' => false, 'erro' => 'Ação inválida']);
     $conexao->close();
     exit;
@@ -140,6 +222,22 @@ if ($resTipos) {
         $i++;
     }
 }
+
+$periodosDisponiveis = [];
+$chkPerCfg = @$conexao->query("SHOW TABLES LIKE 'periodos_quarto'");
+if ($chkPerCfg && $chkPerCfg->num_rows > 0) {
+    $resPerCfg = @$conexao->query("SELECT TRIM(descricao) AS d FROM periodos_quarto WHERE COALESCE(TRIM(descricao), '') <> '' GROUP BY TRIM(descricao) ORDER BY MIN(ordem) ASC, d ASC");
+    if ($resPerCfg) {
+        while ($pr = $resPerCfg->fetch_assoc()) {
+            $periodosDisponiveis[] = $pr['d'];
+        }
+    }
+}
+if (empty($periodosDisponiveis)) {
+    $periodosDisponiveis = ['Período', 'Pernoite'];
+}
+
+$tarifasEspeciais = vitrineListarTarifasEspeciais($conexao, false);
 
 $reservas = [];
 $resR = @$conexao->query("SELECT * FROM vitrine_reservas ORDER BY criado_em DESC LIMIT 30");
@@ -318,6 +416,89 @@ $webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
         </form>
     </div>
 
+    <!-- Bloco 2.5: Datas Especiais & Tarifas de Pico -->
+    <div class="panel-card mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="bi bi-calendar-heart-fill text-warning me-1"></i> Datas Especiais &amp; Tarifas de Pico</h6>
+                <div class="small text-muted">Defina valores diferenciados por data e horário (ex.: Ano Novo madrugada 01/01 00:00 às 08:00, Dia dos Namorados, feriados). Regras específicas por suíte/período têm prioridade sobre regras gerais.</div>
+            </div>
+        </div>
+
+        <form id="formTarifaEspecial" class="row g-2 p-3 rounded-4 bg-light border mb-3">
+            <input type="hidden" id="teId" value="0">
+            <div class="col-12 col-md-4">
+                <label class="form-label small fw-semibold text-muted mb-1">Nome da Data / Evento *</label>
+                <input type="text" id="teNome" class="form-control form-control-sm" placeholder="Ex: Ano Novo (Madrugada Pico)" required>
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label small fw-semibold text-muted mb-1">Início (Data e Hora) *</label>
+                <input type="datetime-local" id="teInicio" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label small fw-semibold text-muted mb-1">Fim (Data e Hora) *</label>
+                <input type="datetime-local" id="teFim" class="form-control form-control-sm" required>
+            </div>
+
+            <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1">Categoria de Suíte</label>
+                <select id="teTipo" class="form-select form-select-sm">
+                    <option value="">Todas as suítes</option>
+                    <?php foreach ($categorias as $c): ?>
+                        <option value="<?= htmlspecialchars($c['tipoquarto']) ?>"><?= htmlspecialchars($c['titulo_exibicao']) ?> (<?= htmlspecialchars($c['tipoquarto']) ?>)</option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1">Período</label>
+                <select id="tePeriodo" class="form-select form-select-sm">
+                    <option value="">Todos os períodos</option>
+                    <?php foreach ($periodosDisponiveis as $pNome): ?>
+                        <option value="<?= htmlspecialchars($pNome) ?>"><?= htmlspecialchars($pNome) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1">Tipo de Regra</label>
+                <select id="teModo" class="form-select form-select-sm" onchange="atualizarLabelTarifa()">
+                    <option value="percentual">Acréscimo Percentual (%)</option>
+                    <option value="acrescimo">Acréscimo Fixo (+ R$)</option>
+                    <option value="fixo">Valor Fixo Especial (R$)</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1" id="lblTeValor">Percentual (%)</label>
+                <input type="text" id="teValor" class="form-control form-control-sm" placeholder="Ex: 50" required>
+            </div>
+
+            <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 pt-1">
+                <div class="small text-muted" id="hintTeExemplo">Ex.: 50 aumenta 50% sobre o preço normal da suíte (aceita valor negativo para promoção).</div>
+                <div class="d-flex gap-2">
+                    <button type="button" id="btnCancelarEdicaoTe" class="btn btn-sm btn-outline-secondary rounded-pill px-3 d-none" onclick="limparFormTarifa()">Cancelar Edição</button>
+                    <button type="submit" id="btnSalvarTe" class="btn btn-sm btn-warning text-dark rounded-pill px-4 fw-bold">
+                        <i class="bi bi-plus-circle-fill me-1"></i> Adicionar Tarifa Especial
+                    </button>
+                </div>
+            </div>
+        </form>
+
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Evento</th>
+                        <th>Janela (Início → Fim)</th>
+                        <th>Aplica em</th>
+                        <th>Regra de Preço</th>
+                        <th>Status</th>
+                        <th class="text-end">Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="tbodyTarifas"></tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- Bloco 3: Categorias de Suítes -->
     <div class="panel-card mb-3">
         <div class="mb-3">
@@ -412,7 +593,12 @@ $webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
                             <td><span class="badge bg-dark font-monospace"><?= htmlspecialchars($r['codigo']) ?></span></td>
                             <td class="small fw-semibold"><?= $entradaFmt ?></td>
                             <td><?= htmlspecialchars($r['tipoquarto']) ?> <span class="badge bg-light text-dark border">Suíte <?= (int)$r['numero_quarto'] ?></span></td>
-                            <td class="small"><?= htmlspecialchars($r['periodo']) ?> (R$ <?= number_format((float)$r['valor_estimado'], 2, ',', '.') ?>)</td>
+                            <td class="small">
+                                <?= htmlspecialchars($r['periodo']) ?> (R$ <?= number_format((float)$r['valor_estimado'], 2, ',', '.') ?>)
+                                <?php if (!empty($r['tarifa_especial'])): ?>
+                                    <div><span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size:0.68rem;">★ <?= htmlspecialchars($r['tarifa_especial']) ?></span></div>
+                                <?php endif; ?>
+                            </td>
                             <td><?= $badgePix ?></td>
                             <td class="small"><?= htmlspecialchars(trim(($r['cliente_nome'] ?: 'Anônimo') . ' • ' . $r['cliente_telefone'])) ?></td>
                         </tr>
@@ -429,6 +615,7 @@ $webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
 <script>
 const LINK_PUBLICO = <?= json_encode($linkPublico) ?>;
 const FOTOS_INICIAIS = <?= json_encode(array_map(fn($c) => ['tipo' => $c['tipoquarto'], 'fotos' => $c['fotos']], $categorias), JSON_UNESCAPED_UNICODE) ?>;
+let TARIFAS_ESPECIAIS = <?= json_encode($tarifasEspeciais, JSON_UNESCAPED_UNICODE) ?>;
 
 function escAttr(s) {
     return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
@@ -582,6 +769,173 @@ async function salvarCategoria(idx, tipoquarto) {
     toast(resp.ok ? `Categoria "${tipoquarto}" atualizada!` : 'Erro ao salvar categoria.', resp.ok);
 }
 
+// ==================== DATAS ESPECIAIS & TARIFAS DE PICO ====================
+function fmtDtBr(sqlDt) {
+    if (!sqlDt) return '-';
+    const p = sqlDt.replace('T', ' ').split(/[- :]/);
+    if (p.length < 5) return sqlDt;
+    return `${p[2]}/${p[1]}/${p[0]} ${p[3]}:${p[4]}`;
+}
+
+function toDatetimeLocal(sqlDt) {
+    if (!sqlDt) return '';
+    return sqlDt.replace(' ', 'T').slice(0, 16);
+}
+
+function fmtAjusteTe(modo, val) {
+    const v = Number(val) || 0;
+    const brl = Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (modo === 'fixo') return `<span class="badge bg-primary-subtle text-primary border border-primary-subtle">Fixo R$ ${brl}</span>`;
+    if (modo === 'acrescimo') return `<span class="badge bg-warning-subtle text-dark border border-warning-subtle">${v >= 0 ? '+' : '-'} R$ ${brl}</span>`;
+    const pct = Number.isInteger(v) ? String(v) : v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+    return `<span class="badge bg-danger-subtle text-danger border border-danger-subtle">${v >= 0 ? '+' : ''}${pct}%</span>`;
+}
+
+function statusBadgeTe(t) {
+    if (!Number(t.ativo)) return '<span class="badge bg-secondary">Pausada</span>';
+    const agora = Date.now();
+    const ini = new Date(t.data_hora_inicio.replace(' ', 'T')).getTime();
+    const fim = new Date(t.data_hora_fim.replace(' ', 'T')).getTime();
+    if (agora >= ini && agora <= fim) return '<span class="badge bg-success">Em vigor agora</span>';
+    if (agora < ini) return '<span class="badge bg-info text-dark">Agendada</span>';
+    return '<span class="badge bg-light text-muted border">Encerrada</span>';
+}
+
+function renderTarifas() {
+    const tb = document.getElementById('tbodyTarifas');
+    if (!tb) return;
+    if (!TARIFAS_ESPECIAIS || !TARIFAS_ESPECIAIS.length) {
+        tb.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3 small">Nenhuma data especial cadastrada. A vitrine está usando apenas os preços normais do ERP.</td></tr>';
+        return;
+    }
+    tb.innerHTML = TARIFAS_ESPECIAIS.map(t => {
+        const escopoTipo = t.tipoquarto ? `<strong>${escAttr(t.tipoquarto)}</strong>` : 'Todas as suítes';
+        const escopoPer = t.periodo ? `<strong>${escAttr(t.periodo)}</strong>` : 'Todos os períodos';
+        return `
+            <tr class="${Number(t.ativo) ? '' : 'opacity-50'}">
+                <td class="fw-semibold small">${escAttr(t.nome)}</td>
+                <td class="small font-monospace">${fmtDtBr(t.data_hora_inicio)} <span class="text-muted">→</span> ${fmtDtBr(t.data_hora_fim)}</td>
+                <td class="small">${escopoTipo} • ${escopoPer}</td>
+                <td>${fmtAjusteTe(t.modo_ajuste, t.valor_ajuste)}</td>
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" ${Number(t.ativo) ? 'checked' : ''} onchange="alternarTarifa(${t.id}, this.checked)" title="Ativar/Pausar">
+                        </div>
+                        ${statusBadgeTe(t)}
+                    </div>
+                </td>
+                <td class="text-end text-nowrap">
+                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 small" onclick="editarTarifa(${t.id})" title="Editar"><i class="bi bi-pencil"></i></button>
+                    <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 small" onclick="excluirTarifa(${t.id})" title="Excluir"><i class="bi bi-trash"></i></button>
+                </td>
+            </tr>`;
+    }).join('');
+}
+
+function atualizarLabelTarifa() {
+    const modo = document.getElementById('teModo').value;
+    const lbl = document.getElementById('lblTeValor');
+    const inp = document.getElementById('teValor');
+    const hint = document.getElementById('hintTeExemplo');
+    if (modo === 'fixo') {
+        lbl.textContent = 'Valor Fixo Especial (R$)';
+        inp.placeholder = 'Ex: 350,00';
+        hint.textContent = 'Substitui o valor normal por este preço exato (recomendado quando escolher categoria/período específicos).';
+    } else if (modo === 'acrescimo') {
+        lbl.textContent = 'Valor do Acréscimo (R$)';
+        inp.placeholder = 'Ex: 80,00';
+        hint.textContent = 'Soma este valor em reais sobre o preço normal da suíte (aceita valor negativo para desconto).';
+    } else {
+        lbl.textContent = 'Percentual (%)';
+        inp.placeholder = 'Ex: 50';
+        hint.textContent = 'Ex.: 50 aumenta 50% sobre o preço normal da suíte (aceita valor negativo para promoção).';
+    }
+}
+
+function editarTarifa(id) {
+    const t = TARIFAS_ESPECIAIS.find(x => Number(x.id) === Number(id));
+    if (!t) return;
+    document.getElementById('teId').value = t.id;
+    document.getElementById('teNome').value = t.nome || '';
+    document.getElementById('teInicio').value = toDatetimeLocal(t.data_hora_inicio);
+    document.getElementById('teFim').value = toDatetimeLocal(t.data_hora_fim);
+    document.getElementById('teTipo').value = t.tipoquarto || '';
+    document.getElementById('tePeriodo').value = t.periodo || '';
+    document.getElementById('teModo').value = t.modo_ajuste || 'percentual';
+    document.getElementById('teValor').value = String(t.valor_ajuste).replace('.', ',');
+    atualizarLabelTarifa();
+    document.getElementById('btnSalvarTe').innerHTML = '<i class="bi bi-check-lg me-1"></i> Atualizar Tarifa Especial';
+    document.getElementById('btnCancelarEdicaoTe').classList.remove('d-none');
+    document.getElementById('formTarifaEspecial').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function limparFormTarifa() {
+    document.getElementById('teId').value = '0';
+    document.getElementById('formTarifaEspecial').reset();
+    atualizarLabelTarifa();
+    document.getElementById('btnSalvarTe').innerHTML = '<i class="bi bi-plus-circle-fill me-1"></i> Adicionar Tarifa Especial';
+    document.getElementById('btnCancelarEdicaoTe').classList.add('d-none');
+}
+
+document.getElementById('formTarifaEspecial').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = Number(document.getElementById('teId').value || 0);
+    const resp = await fetch('VitrineConfig.php?ajax=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            acao: 'salvar_tarifa_especial',
+            id,
+            nome: document.getElementById('teNome').value,
+            data_hora_inicio: document.getElementById('teInicio').value,
+            data_hora_fim: document.getElementById('teFim').value,
+            tipoquarto: document.getElementById('teTipo').value,
+            periodo: document.getElementById('tePeriodo').value,
+            modo_ajuste: document.getElementById('teModo').value,
+            valor_ajuste: document.getElementById('teValor').value,
+            ativo: 1
+        })
+    }).then(r => r.json());
+    if (resp.ok) {
+        TARIFAS_ESPECIAIS = resp.tarifas || [];
+        renderTarifas();
+        limparFormTarifa();
+        toast(id > 0 ? 'Tarifa especial atualizada!' : 'Data especial adicionada com sucesso!');
+    } else {
+        toast(resp.erro || 'Erro ao salvar data especial.', false);
+    }
+});
+
+async function alternarTarifa(id, ativo) {
+    const resp = await fetch('VitrineConfig.php?ajax=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'alternar_tarifa_especial', id, ativo })
+    }).then(r => r.json());
+    if (resp.ok) {
+        TARIFAS_ESPECIAIS = resp.tarifas || [];
+        renderTarifas();
+        toast(ativo ? 'Tarifa especial ativada!' : 'Tarifa especial pausada.');
+    }
+}
+
+async function excluirTarifa(id) {
+    if (!confirm('Deseja excluir esta regra de data especial?')) return;
+    const resp = await fetch('VitrineConfig.php?ajax=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'excluir_tarifa_especial', id })
+    }).then(r => r.json());
+    if (resp.ok) {
+        TARIFAS_ESPECIAIS = resp.tarifas || [];
+        renderTarifas();
+        toast('Tarifa especial excluída!');
+    }
+}
+
+atualizarLabelTarifa();
+renderTarifas();
 alternarCamposPix();
 </script>
 </body>
