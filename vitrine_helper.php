@@ -158,12 +158,17 @@ function vitrineGarantirTabelas($conexao) {
                 periodo VARCHAR(80) DEFAULT '',
                 modo_ajuste VARCHAR(20) NOT NULL DEFAULT 'percentual',
                 valor_ajuste DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                aplicar_em VARCHAR(25) NOT NULL DEFAULT 'todos',
                 ativo TINYINT(1) DEFAULT 1,
                 criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_vte_janela (ativo, data_hora_inicio, data_hora_fim)
             ) ENGINE=InnoDB
         ");
     } catch (\Throwable $e) {}
+
+    vitrineAdicionarColunasFaltantes($conexao, 'vitrine_tarifas_especiais', [
+        'aplicar_em' => "VARCHAR(25) NOT NULL DEFAULT 'todos'"
+    ]);
 }
 
 function vitrineCarregarConfig($conexao, $filial) {
@@ -253,6 +258,7 @@ function vitrineListarTarifasEspeciais($conexao, $apenasAtivas = true) {
             while ($r = $res->fetch_assoc()) {
                 $r['id'] = (int)$r['id'];
                 $r['valor_ajuste'] = round((float)$r['valor_ajuste'], 2);
+                $r['aplicar_em'] = !empty($r['aplicar_em']) ? $r['aplicar_em'] : 'todos';
                 $r['ativo'] = (int)$r['ativo'];
                 $lista[] = $r;
             }

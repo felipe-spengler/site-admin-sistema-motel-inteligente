@@ -110,6 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
         $tipoQ = substr(trim((string)($body['tipoquarto'] ?? '')), 0, 80);
         $perQ = substr(trim((string)($body['periodo'] ?? '')), 0, 80);
         $modoAj = in_array($body['modo_ajuste'] ?? '', ['percentual', 'acrescimo', 'fixo'], true) ? $body['modo_ajuste'] : 'percentual';
+        $aplicarEm = in_array($body['aplicar_em'] ?? '', ['todos', 'somente_reservas', 'somente_vitrine'], true) ? $body['aplicar_em'] : 'todos';
         $valStr = str_replace(['R$', ' ', '%'], '', (string)($body['valor_ajuste'] ?? '0'));
         if (strpos($valStr, ',') !== false && strpos($valStr, '.') !== false) {
             $valStr = str_replace('.', '', $valStr);
@@ -141,16 +142,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['ajax'] ?? '') === '1') {
         if ($idTarifa > 0) {
             $stmt = $conexao->prepare("
                 UPDATE vitrine_tarifas_especiais
-                SET nome=?, data_hora_inicio=?, data_hora_fim=?, tipoquarto=?, periodo=?, modo_ajuste=?, valor_ajuste=?, ativo=?
+                SET nome=?, data_hora_inicio=?, data_hora_fim=?, tipoquarto=?, periodo=?, modo_ajuste=?, valor_ajuste=?, aplicar_em=?, ativo=?
                 WHERE id=?
             ");
-            $stmt->bind_param("ssssssdii", $nome, $dtIniDb, $dtFimDb, $tipoQ, $perQ, $modoAj, $valAj, $ativo, $idTarifa);
+            $stmt->bind_param("ssssssdsii", $nome, $dtIniDb, $dtFimDb, $tipoQ, $perQ, $modoAj, $valAj, $aplicarEm, $ativo, $idTarifa);
         } else {
             $stmt = $conexao->prepare("
-                INSERT INTO vitrine_tarifas_especiais (nome, data_hora_inicio, data_hora_fim, tipoquarto, periodo, modo_ajuste, valor_ajuste, ativo)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO vitrine_tarifas_especiais (nome, data_hora_inicio, data_hora_fim, tipoquarto, periodo, modo_ajuste, valor_ajuste, aplicar_em, ativo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
-            $stmt->bind_param("ssssssdi", $nome, $dtIniDb, $dtFimDb, $tipoQ, $perQ, $modoAj, $valAj, $ativo);
+            $stmt->bind_param("ssssssdsi", $nome, $dtIniDb, $dtFimDb, $tipoQ, $perQ, $modoAj, $valAj, $aplicarEm, $ativo);
         }
         $ok = $stmt->execute();
         $stmt->close();
@@ -440,7 +441,7 @@ $webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
                 <input type="datetime-local" id="teFim" class="form-control form-control-sm" required>
             </div>
 
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-2">
                 <label class="form-label small fw-semibold text-muted mb-1">Categoria de Suíte</label>
                 <select id="teTipo" class="form-select form-select-sm">
                     <option value="">Todas as suítes</option>
@@ -449,13 +450,21 @@ $webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-2">
                 <label class="form-label small fw-semibold text-muted mb-1">Período</label>
                 <select id="tePeriodo" class="form-select form-select-sm">
                     <option value="">Todos os períodos</option>
                     <?php foreach ($periodosDisponiveis as $pNome): ?>
                         <option value="<?= htmlspecialchars($pNome) ?>"><?= htmlspecialchars($pNome) ?></option>
                     <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1">Aplicar em</label>
+                <select id="teAplicarEm" class="form-select form-select-sm">
+                    <option value="todos">Todos (Vitrine + Portaria na hora)</option>
+                    <option value="somente_reservas">Somente Reservas (Vitrine + ERP)</option>
+                    <option value="somente_vitrine">Somente Reservas Online (Vitrine)</option>
                 </select>
             </div>
             <div class="col-6 col-md-3">
@@ -466,7 +475,7 @@ $webhookMp = vitrineUrlWebhook($filial, 'mercadopago', $cfg['webhook_secret']);
                     <option value="fixo">Valor Fixo Especial (R$)</option>
                 </select>
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-12 col-md-2">
                 <label class="form-label small fw-semibold text-muted mb-1" id="lblTeValor">Percentual (%)</label>
                 <input type="text" id="teValor" class="form-control form-control-sm" placeholder="Ex: 50" required>
             </div>
@@ -811,11 +820,16 @@ function renderTarifas() {
     tb.innerHTML = TARIFAS_ESPECIAIS.map(t => {
         const escopoTipo = t.tipoquarto ? `<strong>${escAttr(t.tipoquarto)}</strong>` : 'Todas as suítes';
         const escopoPer = t.periodo ? `<strong>${escAttr(t.periodo)}</strong>` : 'Todos os períodos';
+        const escopoCanal = t.aplicar_em === 'somente_vitrine'
+            ? '<span class="badge bg-purple-subtle text-primary border" style="font-size:0.68rem;">Só Vitrine</span>'
+            : (t.aplicar_em === 'somente_reservas'
+                ? '<span class="badge bg-info-subtle text-dark border border-info-subtle" style="font-size:0.68rem;">Só Reservas</span>'
+                : '<span class="badge bg-light text-muted border" style="font-size:0.68rem;">Todos (Portaria + Vitrine)</span>');
         return `
             <tr class="${Number(t.ativo) ? '' : 'opacity-50'}">
                 <td class="fw-semibold small">${escAttr(t.nome)}</td>
                 <td class="small font-monospace">${fmtDtBr(t.data_hora_inicio)} <span class="text-muted">→</span> ${fmtDtBr(t.data_hora_fim)}</td>
-                <td class="small">${escopoTipo} • ${escopoPer}</td>
+                <td class="small">${escopoTipo} • ${escopoPer}<div>${escopoCanal}</div></td>
                 <td>${fmtAjusteTe(t.modo_ajuste, t.valor_ajuste)}</td>
                 <td>
                     <div class="d-flex align-items-center gap-2">
@@ -862,6 +876,7 @@ function editarTarifa(id) {
     document.getElementById('teFim').value = toDatetimeLocal(t.data_hora_fim);
     document.getElementById('teTipo').value = t.tipoquarto || '';
     document.getElementById('tePeriodo').value = t.periodo || '';
+    document.getElementById('teAplicarEm').value = t.aplicar_em || 'todos';
     document.getElementById('teModo').value = t.modo_ajuste || 'percentual';
     document.getElementById('teValor').value = String(t.valor_ajuste).replace('.', ',');
     atualizarLabelTarifa();
@@ -892,6 +907,7 @@ document.getElementById('formTarifaEspecial').addEventListener('submit', async (
             data_hora_fim: document.getElementById('teFim').value,
             tipoquarto: document.getElementById('teTipo').value,
             periodo: document.getElementById('tePeriodo').value,
+            aplicar_em: document.getElementById('teAplicarEm').value,
             modo_ajuste: document.getElementById('teModo').value,
             valor_ajuste: document.getElementById('teValor').value,
             ativo: 1
