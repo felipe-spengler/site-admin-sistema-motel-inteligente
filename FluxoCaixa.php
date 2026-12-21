@@ -346,6 +346,7 @@ if (!empty($idCaixas)) {
 // Calcular Taxas Administrativas como despesa
 $totalDespesasVal = 0.0;
 $despesasCategorias = [];
+$lancamentosPorCategoria = [];
 
 $totCred = $faturamentoMeios["Cartão Crédito"];
 $totDeb = $faturamentoMeios["Cartão Débito"];
@@ -354,7 +355,27 @@ $totPix = $faturamentoMeios["Pix"];
 $valorTaxasCalculado = ($totCred * $taxaCredito / 100.0) + ($totDeb * $taxaDebito / 100.0) + ($totPix * $taxaPix / 100.0);
 if ($valorTaxasCalculado > 0) {
     $totalDespesasVal += $valorTaxasCalculado;
-    $despesasCategorias["Taxas Administrativas (Cartões/Pix)"] = $valorTaxasCalculado;
+    $catTaxa = "Taxas Administrativas (Cartões/Pix)";
+    $despesasCategorias[$catTaxa] = $valorTaxasCalculado;
+    $lancamentosPorCategoria[$catTaxa] = [];
+    if ($totCred * $taxaCredito > 0) {
+        $lancamentosPorCategoria[$catTaxa][] = [
+            'id' => 0, 'data' => $dataFim, 'descricao' => 'Taxa Cartão Crédito (' . number_format($taxaCredito, 2, ',', '.') . '% sobre R$ ' . number_format($totCred, 2, ',', '.') . ')',
+            'categoria' => $catTaxa, 'valor' => round($totCred * $taxaCredito / 100.0, 2), 'formapagamento' => 'CRÉDITO', 'status' => 'Calculado', 'bloqueado' => true
+        ];
+    }
+    if ($totDeb * $taxaDebito > 0) {
+        $lancamentosPorCategoria[$catTaxa][] = [
+            'id' => 0, 'data' => $dataFim, 'descricao' => 'Taxa Cartão Débito (' . number_format($taxaDebito, 2, ',', '.') . '% sobre R$ ' . number_format($totDeb, 2, ',', '.') . ')',
+            'categoria' => $catTaxa, 'valor' => round($totDeb * $taxaDebito / 100.0, 2), 'formapagamento' => 'DÉBITO', 'status' => 'Calculado', 'bloqueado' => true
+        ];
+    }
+    if ($totPix * $taxaPix > 0) {
+        $lancamentosPorCategoria[$catTaxa][] = [
+            'id' => 0, 'data' => $dataFim, 'descricao' => 'Taxa Pix (' . number_format($taxaPix, 2, ',', '.') . '% sobre R$ ' . number_format($totPix, 2, ',', '.') . ')',
+            'categoria' => $catTaxa, 'valor' => round($totPix * $taxaPix / 100.0, 2), 'formapagamento' => 'PIX', 'status' => 'Calculado', 'bloqueado' => true
+        ];
+    }
 }
 
 // 3. Consultar Retiradas/Sangrias (Despesa)
@@ -373,7 +394,7 @@ if ($resRet) {
         }
         $despesasCategorias["Retiradas/Sangrias"] += $total;
 
-        $retiradas[] = [
+        $itemRet = [
             'id' => $id,
             'data' => $row['horario'],
             'tipo' => 'Retirada Caixa',
@@ -384,6 +405,8 @@ if ($resRet) {
             'status' => 'Pago',
             'bloqueado' => true
         ];
+        $retiradas[] = $itemRet;
+        $lancamentosPorCategoria["Retiradas/Sangrias"][] = $itemRet;
     }
 }
 
@@ -404,7 +427,7 @@ if ($resDesp) {
         }
         $despesasCategorias[$cat] += $total;
 
-        $despesasExibir[] = [
+        $itemDesp = [
             'id' => $id,
             'data' => $row['horario'],
             'tipo' => 'Despesa (' . $cat . ')',
@@ -415,6 +438,8 @@ if ($resDesp) {
             'status' => ucfirst($row['status']),
             'bloqueado' => false
         ];
+        $despesasExibir[] = $itemDesp;
+        $lancamentosPorCategoria[$cat][] = $itemDesp;
     }
 }
 
@@ -685,6 +710,23 @@ $conexao->close();
 
         .modal-footer {
             border-top: 1px solid rgba(0, 0, 0, 0.08);
+        }
+
+        .dre-cat-clickable {
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+        }
+        .dre-cat-clickable:hover td {
+            background-color: rgba(37, 99, 235, 0.07) !important;
+        }
+        .dre-cat-clickable .cat-hint-icon {
+            opacity: 0.45;
+            transition: transform 0.15s ease, opacity 0.15s ease;
+        }
+        .dre-cat-clickable:hover .cat-hint-icon {
+            opacity: 1;
+            transform: translateX(2px);
+            color: #2563eb;
         }
 
         /* Navigation Tabs Customization - Mobile First Scrollable */
@@ -1020,7 +1062,7 @@ $conexao->close();
 
                             <!-- SEÇÃO DESPESAS -->
                             <tr class="dre-header-row">
-                                <td colspan="3">DESPESAS POR CENTRO DE CUSTO</td>
+                                <td colspan="3">DESPESAS POR CENTRO DE CUSTO <span class="fw-normal text-muted small ms-1">(clique para ver lançamentos)</span></td>
                             </tr>
                             <?php if (empty($despesasCategorias)): ?>
                                 <tr>
@@ -1028,9 +1070,18 @@ $conexao->close();
                                 </tr>
                             <?php else: ?>
                                 <?php foreach ($despesasCategorias as $cat => $valor): ?>
-                                    <?php $perc = $faturamentoTotal > 0 ? ($valor / $faturamentoTotal) * 100.0 : 0.0; ?>
-                                    <tr>
-                                        <td class="dre-indent"><?= strtoupper($cat) ?></td>
+                                    <?php
+                                        $perc = $faturamentoTotal > 0 ? ($valor / $faturamentoTotal) * 100.0 : 0.0;
+                                        $qtdCat = isset($lancamentosPorCategoria[$cat]) ? count($lancamentosPorCategoria[$cat]) : 0;
+                                    ?>
+                                    <tr class="dre-cat-clickable" onclick="abrirModalCategoria(<?= htmlspecialchars(json_encode($cat, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)" title="Clique para ver os lançamentos de <?= htmlspecialchars($cat) ?>">
+                                        <td class="dre-indent">
+                                            <?= htmlspecialchars(mb_strtoupper($cat, 'UTF-8')) ?>
+                                            <?php if ($qtdCat > 0): ?>
+                                                <span class="badge rounded-pill bg-light text-secondary border ms-1" style="font-size: 0.7rem;"><?= $qtdCat ?></span>
+                                            <?php endif; ?>
+                                            <i class="bi bi-chevron-right small ms-1 cat-hint-icon"></i>
+                                        </td>
                                         <td class="text-end fw-semibold text-nowrap">- R$ <?= number_format($valor, 2, ',', '.') ?></td>
                                         <td class="text-end text-danger text-nowrap"><?= number_format($perc, 1, ',', '.') ?> %</td>
                                     </tr>
@@ -1058,6 +1109,7 @@ $conexao->close();
                         </tbody>
                     </table>
                 </div>
+                <script type="application/json" id="fluxo-cat-data"><?= json_encode($lancamentosPorCategoria, JSON_UNESCAPED_UNICODE) ?></script>
             </div>
 
             <!-- ABA 2: LANÇAMENTOS DE DESPESAS -->
@@ -1449,6 +1501,26 @@ $conexao->close();
         </div>
     </div>
 
+    <!-- MODAL DETALHES DA CATEGORIA (CLIQUE NO RESUMO) -->
+    <div class="modal fade" id="modalCategoriaDetalhes" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0" id="catModalTitulo">Lançamentos da Categoria</h6>
+                        <small class="text-muted" id="catModalSubtitulo"></small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-0" id="catModalBody"></div>
+                <div class="modal-footer justify-content-between">
+                    <span class="fw-bold text-danger" id="catModalTotal"></span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Fechar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Menu Relatorios Include -->
     <?php include 'menu.php'; ?>
 
@@ -1550,6 +1622,95 @@ $conexao->close();
             
             var deleteModal = new bootstrap.Modal(document.getElementById('modalExcluir'));
             deleteModal.show();
+        }
+
+        function escHtmlCat(s) {
+            return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+        }
+
+        function fmtBrlCat(v) {
+            return (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function fmtDataBrCat(dtStr) {
+            if (!dtStr) return '-';
+            const p = String(dtStr).split(/[- :]/);
+            if (p.length < 3) return dtStr;
+            const hora = (p.length >= 5) ? ` ${p[3]}:${p[4]}` : '';
+            return `${p[2]}/${p[1]}/${p[0]}${hora}`;
+        }
+
+        let catModalListaAtual = [];
+        function abrirModalCategoria(categoria) {
+            const scriptEl = document.getElementById('fluxo-cat-data');
+            let mapa = {};
+            if (scriptEl) {
+                try { mapa = JSON.parse(scriptEl.textContent || '{}'); } catch (_) {}
+            }
+            const itens = (mapa[categoria] || []).slice().sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+            catModalListaAtual = itens;
+            const total = itens.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+
+            document.getElementById('catModalTitulo').innerHTML =
+                `<i class="bi bi-list-ul text-primary me-1"></i> ${escHtmlCat(categoria.toUpperCase())}`;
+            document.getElementById('catModalSubtitulo').textContent =
+                `${itens.length} lançamento(s) no período selecionado`;
+            document.getElementById('catModalTotal').textContent =
+                `Total: - R$ ${fmtBrlCat(total)}`;
+
+            const body = document.getElementById('catModalBody');
+            if (!itens.length) {
+                body.innerHTML = '<div class="text-center text-muted py-4">Nenhum lançamento encontrado nesta categoria.</div>';
+            } else {
+                body.innerHTML = `
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-3">Data</th>
+                                    <th>Descrição</th>
+                                    <th>Pgto</th>
+                                    <th class="text-end">Valor</th>
+                                    <th class="text-end pe-3">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${itens.map((m, idx) => `
+                                    <tr>
+                                        <td class="ps-3 small text-nowrap text-muted">${escHtmlCat(fmtDataBrCat(m.data))}</td>
+                                        <td class="fw-medium">${escHtmlCat(m.descricao)}</td>
+                                        <td><span class="badge bg-secondary-subtle text-secondary-emphasis text-uppercase">${escHtmlCat(m.formapagamento || '-')}</span></td>
+                                        <td class="text-end fw-semibold text-danger text-nowrap">- R$ ${fmtBrlCat(m.valor)}</td>
+                                        <td class="text-end pe-3 text-nowrap">
+                                            ${m.bloqueado
+                                                ? '<span class="text-muted small"><i class="bi bi-lock-fill"></i></span>'
+                                                : `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 me-1" onclick="editarDoModalCat(${idx})" title="Editar"><i class="bi bi-pencil-square"></i></button>
+                                                   <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="excluirDoModalCat(${idx})" title="Excluir"><i class="bi bi-trash-fill"></i></button>`}
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>`;
+            }
+
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalCategoriaDetalhes')).show();
+        }
+
+        function editarDoModalCat(idx) {
+            const mov = catModalListaAtual[idx];
+            if (!mov) return;
+            const inst = bootstrap.Modal.getInstance(document.getElementById('modalCategoriaDetalhes'));
+            if (inst) inst.hide();
+            setTimeout(() => abrirModalEdicao(mov), 200);
+        }
+
+        function excluirDoModalCat(idx) {
+            const mov = catModalListaAtual[idx];
+            if (!mov) return;
+            const inst = bootstrap.Modal.getInstance(document.getElementById('modalCategoriaDetalhes'));
+            if (inst) inst.hide();
+            setTimeout(() => confirmarExclusao(mov.id, mov.descricao), 200);
         }
     </script>
 </body>
