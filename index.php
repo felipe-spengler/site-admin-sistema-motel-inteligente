@@ -19,6 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case "toledo": include 'conexao2.php'; break;
             case "xanxere": include 'conexaoXanxere.php'; break;
             case "venus": include 'conexaoVenus.php'; break;
+            case "parauna": $mensagem_erro = "Açaí Motel (Paraúna) está em implantação. O acesso será liberado em breve."; break;
             default: $mensagem_erro = "Filial inválida."; break;
         }
 
@@ -189,6 +190,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <option value="toledo" <?php echo ($filial_selecionada === 'toledo') ? 'selected' : ''; ?>>Toledo</option>
                         <option value="xanxere" <?php echo ($filial_selecionada === 'xanxere') ? 'selected' : ''; ?>>Xanxerê</option>
                         <option value="venus" <?php echo ($filial_selecionada === 'venus') ? 'selected' : ''; ?>>Venus (Acreúna)</option>
+                        <option value="parauna" <?php echo ($filial_selecionada === 'parauna') ? 'selected' : ''; ?>>Açaí Motel (Paraúna)</option>
                     </select>
                 </div>
 
