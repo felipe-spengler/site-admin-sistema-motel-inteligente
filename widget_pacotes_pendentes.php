@@ -38,12 +38,16 @@ if (in_array($__cargoWidgetPacote, ['admin', 'gerente'], true)):
                 const pisoHint = p.valor_pernoite > 0
                     ? `Mín. acima de R$ ${Number(p.valor_pernoite).toFixed(2).replace('.', ',')}`
                     : 'Valor fechado';
+                const limBadge = p.limite_saida
+                    ? `<span class="badge bg-info-subtle text-info-emphasis border ms-1"><i class="bi bi-clock"></i> Até ${escP(p.limite_saida)}</span>`
+                    : '';
                 html += `
                     <div class="bg-white rounded-3 p-2 p-md-3 border d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2" data-pacote-id="${p.idlocacao}">
                         <div>
                             <div class="fw-bold text-dark">
                                 Suíte ${String(p.numquarto).padStart(2, '0')} (${escP(p.tipoquarto)})
                                 <span class="badge bg-light text-dark border ms-1">${escP(p.motivo)}</span>
+                                ${limBadge}
                             </div>
                             <div class="small text-muted">
                                 Solicitado por <strong>${escP(p.solicitado_por)}</strong> • Entrada ${escP(p.horainicio)} • ${pisoHint}

@@ -46,6 +46,10 @@ if (!$resCol || $resCol->num_rows === 0) {
     exit();
 }
 
+$resLimCol = @$conexao->query("SHOW COLUMNS FROM registralocado LIKE 'pacote_limite_saida'");
+$temColLimite = ($resLimCol && $resLimCol->num_rows > 0);
+$exprLimite = $temColLimite ? "l.pacote_limite_saida" : "NULL";
+
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $sql = "
         SELECT
@@ -56,6 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             l.pacote_valor_fixo,
             l.pacote_motivo,
             l.pacote_solicitado_por,
+            {$exprLimite} AS pacote_limite_saida,
             COALESCE((
                 SELECT MAX(pq.valor) FROM periodos_quarto pq
                 WHERE pq.numeroquarto = l.numquarto AND pq.is_pernoite = 1
@@ -74,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'numquarto' => (int)$row['numquarto'],
                 'tipoquarto' => $row['tipoquarto'],
                 'horainicio' => !empty($row['horainicio']) ? date('d/m H:i', strtotime($row['horainicio'])) : '',
+                'limite_saida' => !empty($row['pacote_limite_saida']) ? date('d/m \à\s H:i', strtotime($row['pacote_limite_saida'])) : '',
                 'valor_fixo' => round((float)$row['pacote_valor_fixo'], 2),
                 'valor_pernoite' => round((float)$row['valor_pernoite'], 2),
                 'motivo' => (string)($row['pacote_motivo'] ?? 'Pacote Fixo'),

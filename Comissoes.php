@@ -51,6 +51,7 @@ function comissoesGarantirEstrutura(mysqli $conn): void {
         ['registralocado', 'pacote_solicitado_por', 'VARCHAR(100) DEFAULT NULL'],
         ['registralocado', 'pacote_aprovado_por', 'VARCHAR(100) DEFAULT NULL'],
         ['registralocado', 'pacote_aprovado_em', 'TIMESTAMP NULL DEFAULT NULL'],
+        ['registralocado', 'pacote_limite_saida', 'DATETIME DEFAULT NULL'],
     ];
     foreach ($alteracoes as [$tab, $col, $def]) {
         if (!comissoesColunaExiste($conn, $tab, $col)) {
