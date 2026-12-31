@@ -186,9 +186,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <label for="filial" class="form-label fw-semibold">Filial</label>
                     <select name="filial" id="filial" class="form-select form-select-lg" required>
                         <option value="">-- Escolha a filial --</option>
-                        <option value="abelardo" <?php echo ($filial_selecionada === 'abelardo') ? 'selected' : ''; ?>>Abelardo Luz</option>
-                        <option value="toledo" <?php echo ($filial_selecionada === 'toledo') ? 'selected' : ''; ?>>Toledo</option>
-                        <option value="xanxere" <?php echo ($filial_selecionada === 'xanxere') ? 'selected' : ''; ?>>Xanxerê</option>
+                        <option value="abelardo" <?php echo ($filial_selecionada === 'abelardo') ? 'selected' : ''; ?>>Intensy Abelardo Luz</option>
+                        <option value="toledo" <?php echo ($filial_selecionada === 'toledo') ? 'selected' : ''; ?>>Intensy Toledo</option>
+                        <option value="xanxere" <?php echo ($filial_selecionada === 'xanxere') ? 'selected' : ''; ?>>Intensy Xanxerê</option>
                         <option value="venus" <?php echo ($filial_selecionada === 'venus') ? 'selected' : ''; ?>>Venus (Acreúna)</option>
                         <option value="parauna" <?php echo ($filial_selecionada === 'parauna') ? 'selected' : ''; ?>>Açaí Motel (Paraúna)</option>
                     </select>
