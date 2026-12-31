@@ -331,6 +331,8 @@ $filtroInicial = $_GET['filtro'] ?? 'todos';
 
 <div class="container-fluid py-3 px-3 px-md-4 main-container">
 
+    <?php include 'widget_pacotes_pendentes.php'; ?>
+
     <!-- Hero Header + Portões Entrada/Saída -->
     <div class="page-hero mb-3">
         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">

@@ -275,6 +275,8 @@ $conexao->close();
 
 <div class="container-fluid py-3 px-3 px-md-4 main-container">
 
+    <?php include 'widget_pacotes_pendentes.php'; ?>
+
     <!-- Topo + Card Caixa Atual Integrado -->
     <div class="hero-box mb-3">
         <!-- Linha 1: Marca, Filial, Status Ao Vivo e Ações -->

@@ -44,6 +44,13 @@ function comissoesGarantirEstrutura(mysqli $conn): void {
         ['registralocado', 'usuario_inicio', 'VARCHAR(100) DEFAULT NULL'],
         ['registravendido', 'usuario_venda', 'VARCHAR(100) DEFAULT NULL'],
         ['prevendidos', 'usuario_venda', 'VARCHAR(100) DEFAULT NULL'],
+        ['registralocado', 'pacote_status', 'VARCHAR(20) DEFAULT NULL'],
+        ['registralocado', 'pacote_valor_fixo', 'DECIMAL(10,2) DEFAULT NULL'],
+        ['registralocado', 'pacote_diarias', 'INT DEFAULT 1'],
+        ['registralocado', 'pacote_motivo', 'VARCHAR(255) DEFAULT NULL'],
+        ['registralocado', 'pacote_solicitado_por', 'VARCHAR(100) DEFAULT NULL'],
+        ['registralocado', 'pacote_aprovado_por', 'VARCHAR(100) DEFAULT NULL'],
+        ['registralocado', 'pacote_aprovado_em', 'TIMESTAMP NULL DEFAULT NULL'],
     ];
     foreach ($alteracoes as [$tab, $col, $def]) {
         if (!comissoesColunaExiste($conn, $tab, $col)) {
@@ -342,8 +349,15 @@ $exprUsuarioLoc = $temUsuarioInicio
             'sem_usuario'
        )))";
 
+// Limite de desconto configurado no sistema (até esse % mantém bônus; acima perde — exceto Pacote Fixo aprovado)
+$limiteDescontoSistema = 0;
+$resLimD = @$conexao->query("SELECT limitadesconto FROM configuracoes LIMIT 1");
+if ($resLimD && $rowLimD = $resLimD->fetch_assoc()) {
+    $limiteDescontoSistema = max(0, (int)($rowLimD['limitadesconto'] ?? 0));
+}
+
 $totalLocacoesMes = 0;
-$dadosPorUsuario = []; // usr => ['turnos'=>0, 'cats'=>[cat=>qtd], 'total_loc'=>0, 'pratos'=>0, 'fat_pratos'=>0, 'det_loc'=>[], 'det_pratos'=>[]]
+$dadosPorUsuario = [];
 
 $garantirUsr = function(string $usr) use (&$dadosPorUsuario, &$turnosPorUsuario, $categoriasQuarto) {
     if (!isset($dadosPorUsuario[$usr])) {
@@ -354,22 +368,28 @@ $garantirUsr = function(string $usr) use (&$dadosPorUsuario, &$turnosPorUsuario,
             'turnos' => $turnosPorUsuario[$usr] ?? 0,
             'cats' => $catsZero,
             'total_loc' => 0,
+            'sem_bonus_desconto' => 0,
             'pratos' => 0,
             'fat_pratos' => 0.0,
         ];
     }
 };
 
+$temPacoteStatus = comissoesColunaExiste($conexao, 'registralocado', 'pacote_status');
+$exprPacote = $temPacoteStatus ? "COALESCE(l.pacote_status, '')" : "''";
+
 $sqlLocs = "
     SELECT
         {$exprUsuarioLoc} AS usr,
         COALESCE(NULLIF(TRIM(q.tipoquarto), ''), 'Padrão') AS tipo,
-        COUNT(*) AS qtd
+        COALESCE(l.valorquarto, 0) AS vq,
+        COALESCE(l.valorconsumo, 0) AS vc,
+        COALESCE(l.pagodinheiro, 0) + COALESCE(l.pagopix, 0) + COALESCE(l.pagocartao, 0) AS vpago,
+        {$exprPacote} AS pstatus
     FROM registralocado l
     INNER JOIN caixa c ON c.id = l.idcaixaatual
     LEFT JOIN quartos q ON q.numeroquarto = l.numquarto
     WHERE c.horaabre BETWEEN ? AND ?
-    GROUP BY usr, tipo
 ";
 $stmtL = $conexao->prepare($sqlLocs);
 if ($stmtL) {
@@ -379,8 +399,7 @@ if ($stmtL) {
     while ($rl = $resL->fetch_assoc()) {
         $usr = $rl['usr'] ?: 'sem_usuario';
         $tipo = $rl['tipo'] ?: 'Padrão';
-        $qtd = (int)$rl['qtd'];
-        $totalLocacoesMes += $qtd;
+        $totalLocacoesMes++;
         if (!in_array($tipo, $categoriasQuarto, true)) {
             $categoriasQuarto[] = $tipo;
             if (!isset($cfg['valores_categorias'][$tipo])) {
@@ -388,8 +407,19 @@ if ($stmtL) {
             }
         }
         $garantirUsr($usr);
-        $dadosPorUsuario[$usr]['cats'][$tipo] = ($dadosPorUsuario[$usr]['cats'][$tipo] ?? 0) + $qtd;
-        $dadosPorUsuario[$usr]['total_loc'] += $qtd;
+
+        $ehPacoteAprovado = (strtoupper(trim((string)$rl['pstatus'])) === 'APROVADO');
+        $bruto = (float)$rl['vq'] + (float)$rl['vc'];
+        $pago = (float)$rl['vpago'];
+        $descPct = ($bruto > 0 && $pago > 0 && $pago < $bruto) ? (($bruto - $pago) / $bruto) * 100.0 : 0.0;
+        $estourouDesconto = ($limiteDescontoSistema > 0 && !$ehPacoteAprovado && $descPct > ($limiteDescontoSistema + 0.5));
+
+        if ($estourouDesconto) {
+            $dadosPorUsuario[$usr]['sem_bonus_desconto']++;
+        } else {
+            $dadosPorUsuario[$usr]['cats'][$tipo] = ($dadosPorUsuario[$usr]['cats'][$tipo] ?? 0) + 1;
+            $dadosPorUsuario[$usr]['total_loc']++;
+        }
     }
     $stmtL->close();
 }
@@ -503,6 +533,7 @@ foreach ($dadosPorUsuario as $usr => $d) {
         'eh_gerente_meta' => $ehGerenteMeta,
         'turnos' => $d['turnos'],
         'total_loc' => $d['total_loc'],
+        'sem_bonus_desconto' => $d['sem_bonus_desconto'] ?? 0,
         'cats' => $detalheCats,
         'pratos' => $d['pratos'],
         'bonus_suites' => $bonusSuites,
@@ -726,6 +757,11 @@ $conexao->close();
         <?php if ($cfg['franquia_minima_locacoes'] > 0): ?>
             <span class="rule-pill" style="background:#f1f5f9;border-color:#cbd5e1;color:#334155;">
                 Franquia: <?= (int)$cfg['franquia_minima_locacoes'] ?> loc.
+            </span>
+        <?php endif; ?>
+        <?php if ($limiteDescontoSistema > 0): ?>
+            <span class="rule-pill" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">
+                <i class="bi bi-percent"></i> Desc. &gt; <?= $limiteDescontoSistema ?>% não pontua (exceto Pacote Fixo)
             </span>
         <?php endif; ?>
         <?php if ($cargo !== 'comum' && $cfg['gerente_login'] !== ''): ?>
@@ -1012,7 +1048,12 @@ $conexao->close();
                                                 <span class="badge bg-secondary-subtle text-secondary ms-1">Referência</span>
                                             <?php endif; ?>
                                         </div>
-                                        <div class="small text-muted">@<?= htmlspecialchars($u['login']) ?> • <?= (int)$u['total_loc'] ?> loc.</div>
+                                        <div class="small text-muted">
+                                            @<?= htmlspecialchars($u['login']) ?> • <?= (int)$u['total_loc'] ?> loc.
+                                            <?php if (!empty($u['sem_bonus_desconto'])): ?>
+                                                <span class="text-danger">• <?= (int)$u['sem_bonus_desconto'] ?> desc.&gt;<?= $limiteDescontoSistema ?>%</span>
+                                            <?php endif; ?>
+                                        </div>
                                     </td>
                                     <td class="text-center"><?= (int)$u['turnos'] ?></td>
                                     <?php foreach ($categoriasQuarto as $cat): ?>
