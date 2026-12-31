@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             COALESCE((
                 SELECT MAX(pq.valor) FROM periodos_quarto pq
                 WHERE pq.numeroquarto = l.numquarto AND pq.is_pernoite = 1
-            ), q.valorpernoite, 0) AS valor_pernoite
+            ), q.pernoitequarto, 0) AS valor_pernoite
         FROM registralocado l
         LEFT JOIN quartos q ON q.numeroquarto = l.numquarto
         WHERE l.horafim IS NULL AND l.pacote_status = 'PENDENTE'
@@ -114,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Valida regra antifraude: valor do Pacote Fixo deve ser maior que o pernoite da suíte
         $stmtP = $conexao->prepare("
             SELECT l.numquarto,
-                   COALESCE((SELECT MAX(pq.valor) FROM periodos_quarto pq WHERE pq.numeroquarto = l.numquarto AND pq.is_pernoite = 1), q.valorpernoite, 0) AS vp
+                   COALESCE((SELECT MAX(pq.valor) FROM periodos_quarto pq WHERE pq.numeroquarto = l.numquarto AND pq.is_pernoite = 1), q.pernoitequarto, 0) AS vp
             FROM registralocado l
             LEFT JOIN quartos q ON q.numeroquarto = l.numquarto
             WHERE l.idlocacao = ?
