@@ -38,16 +38,21 @@ if (!$conexao) {
     exit();
 }
 
-// Verifica se as colunas pacote_* existem
-$resCol = @$conexao->query("SHOW COLUMNS FROM registralocado LIKE 'pacote_status'");
-if (!$resCol || $resCol->num_rows === 0) {
+// Verifica se as colunas pacote_* existem (com try/catch seguro para PHP 8+)
+try {
+    $resCol = $conexao->query("SHOW COLUMNS FROM registralocado LIKE 'pacote_status'");
+    if (!$resCol || $resCol->num_rows === 0) {
+        echo json_encode(['ok' => true, 'pendentes' => []]);
+        $conexao->close();
+        exit();
+    }
+    $resLimCol = $conexao->query("SHOW COLUMNS FROM registralocado LIKE 'pacote_limite_saida'");
+    $temColLimite = ($resLimCol && $resLimCol->num_rows > 0);
+} catch (\Throwable $e) {
     echo json_encode(['ok' => true, 'pendentes' => []]);
     $conexao->close();
     exit();
 }
-
-$resLimCol = @$conexao->query("SHOW COLUMNS FROM registralocado LIKE 'pacote_limite_saida'");
-$temColLimite = ($resLimCol && $resLimCol->num_rows > 0);
 $exprLimite = $temColLimite ? "l.pacote_limite_saida" : "NULL";
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {

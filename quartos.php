@@ -106,9 +106,16 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
 
 $initialData = carregarListaQuartos($conexao);
 $mi_metas_ativo = ($filial === 'venus');
-$resMetasAtivo = @$conexao->query("SELECT ativo FROM metas_comissao_config WHERE id = 1 LIMIT 1");
-if ($resMetasAtivo && $rowMetasAtivo = $resMetasAtivo->fetch_assoc()) {
-    $mi_metas_ativo = ((int)$rowMetasAtivo['ativo'] === 1);
+try {
+    $resTabMetas = $conexao->query("SHOW TABLES LIKE 'metas_comissao_config'");
+    if ($resTabMetas && $resTabMetas->num_rows > 0) {
+        $resMetasAtivo = $conexao->query("SELECT ativo FROM metas_comissao_config WHERE id = 1 LIMIT 1");
+        if ($resMetasAtivo && $rowMetasAtivo = $resMetasAtivo->fetch_assoc()) {
+            $mi_metas_ativo = ((int)$rowMetasAtivo['ativo'] === 1);
+        }
+    }
+} catch (\Throwable $e) {
+    // Tabela ainda não criada nesta filial: mantém padrão seguro sem travar quartos.php
 }
 mysqli_close($conexao);
 $filtroInicial = $_GET['filtro'] ?? 'todos';
