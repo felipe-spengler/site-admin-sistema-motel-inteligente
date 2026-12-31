@@ -14,6 +14,7 @@ function miRelatorioAtivo($pagina_ativa) {
         'Dre.php',
         'ExtratoDiario.php',
         'Auditoria.php',
+        'Comissoes.php',
         'Estoque.php',
         'VitrineConfig.php',
         'performance.php',
@@ -22,6 +23,7 @@ function miRelatorioAtivo($pagina_ativa) {
     ];
     return in_array($pagina_ativa, $relatorios, true) ? 'ativo' : '';
 }
+$mi_cargo_menu = strtolower(trim($_COOKIE['usuario_cargo'] ?? ''));
 ?>
 <style>
     body {
@@ -47,6 +49,10 @@ function miRelatorioAtivo($pagina_ativa) {
         grid-template-columns: repeat(3, 1fr);
         gap: 8px;
         align-items: center;
+    }
+    .mi-bottom-nav-inner.mi-nav-comum {
+        max-width: 420px;
+        grid-template-columns: repeat(2, 1fr);
     }
     .mi-nav-link {
         display: flex;
@@ -151,6 +157,33 @@ function miRelatorioAtivo($pagina_ativa) {
 </style>
 
 <nav class="mi-bottom-nav bottom-navbar" aria-label="Navegação principal">
+    <?php if ($mi_cargo_menu === 'comum'): ?>
+    <div class="mi-bottom-nav-inner mi-nav-comum">
+        <!-- 1. Quartos -->
+        <a href="quartos.php" class="mi-nav-link <?= miPaginaAtiva('quartos.php', $pagina_ativa); ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+            <span>Quartos</span>
+        </a>
+
+        <!-- 2. Minhas Metas -->
+        <a href="Comissoes.php" class="mi-nav-link <?= miPaginaAtiva('Comissoes.php', $pagina_ativa); ?>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                <path d="M4 22h16"></path>
+                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+            </svg>
+            <span>Minhas Metas</span>
+        </a>
+    </div>
+    <?php else: ?>
     <div class="mi-bottom-nav-inner">
         <!-- 1. Home -->
         <a href="principal.php" class="mi-nav-link <?= miPaginaAtiva(['principal.php', 'AtualCaixa.php'], $pagina_ativa); ?>">
@@ -231,6 +264,16 @@ function miRelatorioAtivo($pagina_ativa) {
                     </span>
                 </a>
 
+                <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('Comissoes.php', $pagina_ativa); ?>" href="Comissoes.php">
+                    <span class="mi-drop-icon" style="background:#fef3c7;color:#d97706;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+                    </span>
+                    <span>
+                        <div class="mi-drop-title">Metas &amp; Bônus</div>
+                        <div class="mi-drop-desc">Comissões por suíte, pratos e simulador</div>
+                    </span>
+                </a>
+
                 <a class="dropdown-item mi-drop-item <?= miPaginaAtiva('Estoque.php', $pagina_ativa); ?>" href="Estoque.php">
                     <span class="mi-drop-icon" style="background:#dcfce7;color:#047857;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
@@ -286,4 +329,5 @@ function miRelatorioAtivo($pagina_ativa) {
             </div>
         </div>
     </div>
+    <?php endif; ?>
 </nav>

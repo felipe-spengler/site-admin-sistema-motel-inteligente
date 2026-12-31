@@ -434,7 +434,7 @@ $filtroInicial = $_GET['filtro'] ?? 'todos';
 <!-- Toast Zone -->
 <div class="position-fixed top-0 start-50 translate-middle-x p-3" style="z-index: 1080;" id="toastZone"></div>
 
-<?php if ($cargo !== 'comum') { include 'menu.php'; } ?>
+<?php include 'menu.php'; ?>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script>

@@ -53,6 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $nome = $row["nomefuncionario"];
 
                         setcookie("usuario_nome", $nome, $expiracao, "/");
+                        setcookie("usuario_login", $login, $expiracao, "/");
                         setcookie("usuario_cargo", $cargo, $expiracao, "/");
 
                         if (strtolower(trim($cargo)) === "comum") {
