@@ -105,6 +105,11 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
 }
 
 $initialData = carregarListaQuartos($conexao);
+$mi_metas_ativo = ($filial === 'venus');
+$resMetasAtivo = @$conexao->query("SELECT ativo FROM metas_comissao_config WHERE id = 1 LIMIT 1");
+if ($resMetasAtivo && $rowMetasAtivo = $resMetasAtivo->fetch_assoc()) {
+    $mi_metas_ativo = ((int)$rowMetasAtivo['ativo'] === 1);
+}
 mysqli_close($conexao);
 $filtroInicial = $_GET['filtro'] ?? 'todos';
 ?>

@@ -55,6 +55,7 @@ function comissoesGarantirEstrutura(mysqli $conn): void {
     @$conn->query("
         CREATE TABLE IF NOT EXISTS metas_comissao_config (
             id INT NOT NULL PRIMARY KEY,
+            ativo TINYINT(1) NOT NULL DEFAULT 0,
             valores_categorias_json TEXT NOT NULL,
             valor_prato_cozinha DECIMAL(10,2) NOT NULL DEFAULT 4.00,
             valor_minimo_prato DECIMAL(10,2) NOT NULL DEFAULT 0.00,
@@ -68,6 +69,9 @@ function comissoesGarantirEstrutura(mysqli $conn): void {
             atualizado_por VARCHAR(100) DEFAULT NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
+    if (!comissoesColunaExiste($conn, 'metas_comissao_config', 'ativo')) {
+        @$conn->query("ALTER TABLE metas_comissao_config ADD COLUMN ativo TINYINT(1) NOT NULL DEFAULT 1 AFTER id");
+    }
 }
 
 function comissoesValorPadraoCategoria(string $cat): float {
@@ -128,7 +132,7 @@ if ($meuLogin === '' && $nomeCookie !== '') {
 $meuNomeExibir = $mapaFuncionarios[$meuLogin]['nome'] ?? ($nomeCookie !== '' ? $nomeCookie : $meuLogin);
 
 // ==================== 3. CARREGAR / SALVAR CONFIGURAÇÃO ====================
-function carregarConfigComissao(mysqli $conn, array $categoriasQuarto, string $gerentePadrao): array {
+function carregarConfigComissao(mysqli $conn, array $categoriasQuarto, string $gerentePadrao, string $filial): array {
     $padraoCats = [];
     foreach ($categoriasQuarto as $c) {
         $padraoCats[$c] = comissoesValorPadraoCategoria($c);
@@ -155,6 +159,7 @@ function carregarConfigComissao(mysqli $conn, array $categoriasQuarto, string $g
             }
         }
         return [
+            'ativo' => isset($row['ativo']) ? (int)$row['ativo'] : ($filial === 'venus' ? 1 : 0),
             'valores_categorias' => $catsFinal,
             'valor_prato_cozinha' => (float)$row['valor_prato_cozinha'],
             'valor_minimo_prato' => (float)$row['valor_minimo_prato'],
@@ -169,21 +174,23 @@ function carregarConfigComissao(mysqli $conn, array $categoriasQuarto, string $g
         ];
     }
 
-    // Insere configuração padrão automaticamente
+    // Insere configuração padrão automaticamente (ativo por padrão só no Vênus; outros motéis ativam no painel Admin)
+    $ativoPadrao = ($filial === 'venus') ? 1 : 0;
     $jsonPadrao = json_encode($padraoCats, JSON_UNESCAPED_UNICODE);
     $stmt = @$conn->prepare("
         INSERT INTO metas_comissao_config
-            (id, valores_categorias_json, valor_prato_cozinha, valor_minimo_prato, franquia_minima_locacoes,
+            (id, ativo, valores_categorias_json, valor_prato_cozinha, valor_minimo_prato, franquia_minima_locacoes,
              gerente_login, gerente_meta_minima, gerente_degrau_locacoes, gerente_valor_degrau, ignorar_usuarios, atualizado_por)
-        VALUES (1, ?, 4.00, 0.00, 0, ?, 260, 10, 50.00, 'admin', 'sistema')
+        VALUES (1, ?, ?, 4.00, 0.00, 0, ?, 260, 10, 50.00, 'admin', 'sistema')
     ");
     if ($stmt) {
-        $stmt->bind_param("ss", $jsonPadrao, $gerentePadrao);
+        $stmt->bind_param("iss", $ativoPadrao, $jsonPadrao, $gerentePadrao);
         @$stmt->execute();
         $stmt->close();
     }
 
     return [
+        'ativo' => $ativoPadrao,
         'valores_categorias' => $padraoCats,
         'valor_prato_cozinha' => 4.00,
         'valor_minimo_prato' => 0.00,
@@ -202,6 +209,7 @@ $mensagemFeedback = '';
 $tipoFeedback = 'success';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && $_POST['acao'] === 'salvar_config' && $cargo === 'admin') {
+    $ativoPost = isset($_POST['ativo']) && $_POST['ativo'] == '1' ? 1 : 0;
     $catsPost = $_POST['cat_valor'] ?? [];
     $novasCats = [];
     foreach ($categoriasQuarto as $c) {
@@ -220,10 +228,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && $_POST['ac
 
     $stmt = $conexao->prepare("
         INSERT INTO metas_comissao_config
-            (id, valores_categorias_json, valor_prato_cozinha, valor_minimo_prato, franquia_minima_locacoes,
+            (id, ativo, valores_categorias_json, valor_prato_cozinha, valor_minimo_prato, franquia_minima_locacoes,
              gerente_login, gerente_meta_minima, gerente_degrau_locacoes, gerente_valor_degrau, ignorar_usuarios, atualizado_por)
-        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
+            ativo = VALUES(ativo),
             valores_categorias_json = VALUES(valores_categorias_json),
             valor_prato_cozinha = VALUES(valor_prato_cozinha),
             valor_minimo_prato = VALUES(valor_minimo_prato),
@@ -236,9 +245,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && $_POST['ac
             atualizado_por = VALUES(atualizado_por)
     ");
     if ($stmt) {
-        $stmt->bind_param("sddisiidss", $jsonCats, $valorPrato, $valorMinPrato, $franquiaMin, $gerLogin, $gerMeta, $gerDegrau, $gerValorDegrau, $ignorar, $meuLogin);
+        $stmt->bind_param("isddisiidss", $ativoPost, $jsonCats, $valorPrato, $valorMinPrato, $franquiaMin, $gerLogin, $gerMeta, $gerDegrau, $gerValorDegrau, $ignorar, $meuLogin);
         if ($stmt->execute()) {
-            $mensagemFeedback = 'Regras de metas e comissões salvas com sucesso! Toda a equipe já vê os novos valores.';
+            $mensagemFeedback = 'Regras de metas e comissões salvas com sucesso!';
         } else {
             $mensagemFeedback = 'Erro ao salvar configuração: ' . $stmt->error;
             $tipoFeedback = 'danger';
@@ -247,7 +256,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao']) && $_POST['ac
     }
 }
 
-$cfg = carregarConfigComissao($conexao, $categoriasQuarto, $loginGerentePadrao);
+$cfg = carregarConfigComissao($conexao, $categoriasQuarto, $loginGerentePadrao, $filial);
+
+// Se programa estiver desativado e usuário comum tentar acessar direto pela URL, volta para quartos.php
+if ($cargo === 'comum' && empty($cfg['ativo'])) {
+    $mi_metas_ativo = !empty($cfg['ativo']);
+$conexao->close();
+    header("Location: quartos.php");
+    exit();
+}
 
 // ==================== 4. MESES COM DADOS ====================
 $mesesDisponiveis = [];
@@ -535,6 +552,7 @@ $todosLoginsConhecidos = array_unique(array_merge(
 ));
 sort($todosLoginsConhecidos);
 
+$mi_metas_ativo = !empty($cfg['ativo']);
 $conexao->close();
 ?>
 <!DOCTYPE html>
@@ -832,6 +850,57 @@ $conexao->close();
             </div>
         </div>
 
+        <!-- Extrato Resumido do Bônus (linha por linha: tipo -> quantidade x valor = subtotal -> total) -->
+        <div class="section-card mb-3">
+            <div class="section-header d-flex justify-content-between align-items-center">
+                <span class="fw-bold"><i class="bi bi-receipt-cutoff text-success me-1"></i> Extrato Detalhado do Seu Bônus</span>
+                <span class="small text-muted"><?= htmlspecialchars(formatarMesLabel($mesSelecionado, $nomesMesesPt)) ?></span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Origem</th>
+                            <th class="text-center">Quantidade</th>
+                            <th class="text-end">Valor Unitário</th>
+                            <th class="text-end">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($categoriasQuarto as $cat): ?>
+                            <?php $infoC = $meu['cats'][$cat] ?? ['qtd'=>0, 'qtd_paga'=>0, 'unit'=>(float)($cfg['valores_categorias'][$cat] ?? 0), 'subtotal'=>0]; ?>
+                            <tr>
+                                <td class="fw-semibold">Locações na <?= htmlspecialchars($cat) ?></td>
+                                <td class="text-center fw-bold"><?= (int)$infoC['qtd'] ?> locaç<?= (int)$infoC['qtd'] === 1 ? 'ão' : 'ões' ?></td>
+                                <td class="text-end text-muted">R$ <?= number_format($infoC['unit'], 2, ',', '.') ?></td>
+                                <td class="text-end fw-bold text-success">R$ <?= number_format($infoC['subtotal'], 2, ',', '.') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <tr>
+                            <td class="fw-semibold"><i class="bi bi-egg-fried text-warning me-1"></i>Pratos da Cozinha</td>
+                            <td class="text-center fw-bold"><?= (int)$meu['pratos'] ?> prato<?= (int)$meu['pratos'] === 1 ? '' : 's' ?></td>
+                            <td class="text-end text-muted">R$ <?= number_format($cfg['valor_prato_cozinha'], 2, ',', '.') ?></td>
+                            <td class="text-end fw-bold text-success">R$ <?= number_format($meu['bonus_pratos'], 2, ',', '.') ?></td>
+                        </tr>
+                        <?php if ($meu['eh_gerente_meta']): ?>
+                            <tr>
+                                <td class="fw-semibold"><i class="bi bi-graph-up-arrow text-primary me-1"></i>Extra Volume Gerente (<?= (int)$totalLocacoesMes ?> loc.)</td>
+                                <td class="text-center fw-bold"><?= $gerenteDegrausAtingidos ?> degrau<?= $gerenteDegrausAtingidos === 1 ? '' : 's' ?></td>
+                                <td class="text-end text-muted">R$ <?= number_format($cfg['gerente_valor_degrau'], 2, ',', '.') ?></td>
+                                <td class="text-end fw-bold text-primary">R$ <?= number_format($meu['bonus_volume'], 2, ',', '.') ?></td>
+                            </tr>
+                        <?php endif; ?>
+                    </tbody>
+                    <tfoot>
+                        <tr class="table-light">
+                            <th colspan="3" class="text-end text-uppercase small">Total Acumulado no Mês</th>
+                            <th class="text-end fs-5 text-success">R$ <?= number_format($meu['bonus_total'], 2, ',', '.') ?></th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+
         <!-- Últimas locações contabilizadas para você -->
         <div class="section-card">
             <div class="section-header d-flex justify-content-between align-items-center">
@@ -980,6 +1049,23 @@ $conexao->close();
 
                 <form method="POST" class="p-3 p-md-4" id="formConfigMetas">
                     <input type="hidden" name="acao" value="salvar_config">
+
+                    <!-- Chave Ativar/Desativar para funcionários comuns -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 mb-4 rounded-3 border" style="background: <?= !empty($cfg['ativo']) ? '#ecfdf5' : '#f8fafc' ?>; border-color: <?= !empty($cfg['ativo']) ? '#a7f3d0' : '#cbd5e1' ?> !important;">
+                        <div>
+                            <div class="fw-bold">
+                                <i class="bi bi-toggle-<?= !empty($cfg['ativo']) ? 'on text-success' : 'off text-secondary' ?> me-1"></i>
+                                Exibir aba "Minhas Metas" para funcionários comuns
+                            </div>
+                            <div class="small text-muted">
+                                Quando desativado, apenas o Admin vê esta tela (ótimo para testar ou para motéis que não usam bônus).
+                            </div>
+                        </div>
+                        <div class="form-check form-switch fs-5 mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="inAtivo" name="ativo" value="1" <?= !empty($cfg['ativo']) ? 'checked' : '' ?>>
+                            <label class="form-check-label small fw-bold" for="inAtivo"><?= !empty($cfg['ativo']) ? 'Ativado' : 'Desativado' ?></label>
+                        </div>
+                    </div>
 
                     <!-- Preview ao vivo do simulador -->
                     <div class="sim-banner mb-4 flex-wrap justify-content-between align-items-center gap-2 d-none" id="simBanner">

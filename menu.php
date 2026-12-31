@@ -24,6 +24,15 @@ function miRelatorioAtivo($pagina_ativa) {
     return in_array($pagina_ativa, $relatorios, true) ? 'ativo' : '';
 }
 $mi_cargo_menu = strtolower(trim($_COOKIE['usuario_cargo'] ?? ''));
+$mi_metas_ativo_comum = false;
+if ($mi_cargo_menu === 'comum') {
+    if (isset($mi_metas_ativo)) {
+        $mi_metas_ativo_comum = (bool)$mi_metas_ativo;
+    } else {
+        $mi_filial_menu = strtolower(trim($_COOKIE['usuario_filial'] ?? ''));
+        $mi_metas_ativo_comum = ($mi_filial_menu === 'venus');
+    }
+}
 ?>
 <style>
     body {
@@ -156,6 +165,7 @@ $mi_cargo_menu = strtolower(trim($_COOKIE['usuario_cargo'] ?? ''));
     }
 </style>
 
+<?php if ($mi_cargo_menu !== 'comum' || $mi_metas_ativo_comum): ?>
 <nav class="mi-bottom-nav bottom-navbar" aria-label="Navegação principal">
     <?php if ($mi_cargo_menu === 'comum'): ?>
     <div class="mi-bottom-nav-inner mi-nav-comum">
@@ -331,3 +341,4 @@ $mi_cargo_menu = strtolower(trim($_COOKIE['usuario_cargo'] ?? ''));
     </div>
     <?php endif; ?>
 </nav>
+<?php endif; ?>
